@@ -213,22 +213,6 @@ The core never buffers a full request or response message:
 - Node metadata and all strings live in Flash via `PROGMEM` with
   `pgm_read_*` accessors (host builds dereference normally).
 
-## Testing
-
-The library core is exercised by a 92-test suite (pytest + opcua-asyncio +
-raw-socket wire tests) running the same source on the host with
-AddressSanitizer and `-Wall -Wextra -Werror`:
-
-- Stages 0–5: framing, secure channel, discovery, sessions, browse
-- Stage 6: Read/Write incl. type mismatches, invalid attributes, error
-  DataValues, reconnect persistence
-- Stage 8: subscriptions — creation, monitored items, async notifications,
-  keep-alives, delete semantics, malformed-frame probes
-- Stage 9: custom address space, onWrite callback, quality, NamespaceArray,
-  DataType nodes, custom identity
-- Soak harness (`tests/soak_stage7.py`): repeated connect/browse/read/
-  write/close cycles, validated on hardware
-
 ## License
 
 MIT — see [LICENSE](LICENSE).
