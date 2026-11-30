@@ -1,0 +1,65 @@
+/*
+ * IndustrialDiagnostics — 24/7 operation with the AVR hardware
+ * watchdog, configurable timeouts and keep-alives, status LEDs,
+ * lastError() logging, and dropping the active client on a local
+ * E-stop input.
+ */
+#include <avr/wdt.h>
+#include <SPI.h>
+#include <Ethernet.h>
+#include <MegaOpcua.h>
+
+byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x05 };
+IPAddress ip(192, 168, 0, 177);
+
+const uint8_t LED_CONN_PIN  = 6;
+const uint8_t LED_SESS_PIN  = 7;
+const uint8_t ESTOP_BTN_PIN = 8;  // Active-LOW momentary button to GND
+
+EthernetServer tcpServer(4840);
+OpcUaServer opcua;
+
+void setup() {
+    wdt_disable();
+
+    pinMode(LED_CONN_PIN, OUTPUT);
+    pinMode(LED_SESS_PIN, OUTPUT);
+    pinMode(ESTOP_BTN_PIN, INPUT_PULLUP);
+
+    Serial.begin(115200);
+    Ethernet.begin(mac, ip);
+    tcpServer.begin();
+
+    opcua.begin(Ethernet.localIP());
+    opcua.setPublishInterval(250);   // 250 ms publish tick
+    opcua.setKeepAliveCount(20);     // Keep-alive every 5 s (20 * 250 ms)
+    opcua.setIdleTimeout(60000);     // Reap dead client after 60 s
+
+    Serial.print(F("OPC UA server ready on "));
+    Serial.println(Ethernet.localIP());
+
+    wdt_enable(WDTO_4S);
+}
+
+void loop() {
+    wdt_reset();
+    opcua.poll(tcpServer);
+
+    // Status LEDs for TCP connection and active OPC UA session
+    digitalWrite(LED_CONN_PIN, opcua.isConnected() ? HIGH : LOW);
+    digitalWrite(LED_SESS_PIN, opcua.hasSession()  ? HIGH : LOW);
+
+    // Report any protocol ERR or ServiceFault codes to Serial
+    uint32_t err = opcua.lastError();
+    if (err != 0u) {
+        Serial.print(F("OPC UA error: 0x"));
+        Serial.println(err, HEX);
+        opcua.clearLastError();
+    }
+
+    // Local E-stop: drop client immediately
+    if (digitalRead(ESTOP_BTN_PIN) == LOW && opcua.isConnected()) {
+        Serial.println(F("E-stop active: disconnecting client"));
+        opcua.disconnect();
+    }
+}
