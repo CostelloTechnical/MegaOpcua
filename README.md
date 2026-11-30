@@ -65,31 +65,19 @@ NodeIds, and DataValue encoding variants.
 #include <MegaOpcua.h>
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
-IPAddress ip(192, 168, 1, 177);
+IPAddress ip(192, 168, 0, 177);
 
 EthernetServer tcpServer(4840);
-EthernetClient activeClient;
-OpcUaServer opcua;              // ~1.4 KB state: declare globally!
-char endpointUrl[40];           // referenced by the server, keep alive
+OpcUaServer opcua;
 
 void setup() {
     Ethernet.begin(mac, ip);
-    IPAddress local = Ethernet.localIP();
-    snprintf(endpointUrl, sizeof(endpointUrl), "opc.tcp://%u.%u.%u.%u:4840",
-             local[0], local[1], local[2], local[3]);
     tcpServer.begin();
-    opcua.begin(endpointUrl);
+    opcua.begin(Ethernet.localIP());
 }
 
 void loop() {
-    if (!activeClient || !activeClient.connected()) {
-        EthernetClient incoming = tcpServer.available();
-        if (incoming) activeClient = incoming;
-    }
-    opcua.poll(activeClient);
-
-    // publish a live value (readable by clients on the next Read):
-    // opcua.setFloat(4, analogRead(A0) / 1023.0f * 100.0f);
+    opcua.poll(tcpServer);
 }
 ```
 
