@@ -2,12 +2,13 @@
 
 An [OPC UA](https://opcfoundation.org/) server for the **Arduino Mega 2560**
 (W5100/W5500 Ethernet shields), written to fit comfortably in the ATmega2560's
-8 KB SRAM: **~2.3 KB Flash + ~2.3 KB SRAM**, no dynamic allocation, no
-message buffering — every request is parsed byte-by-byte by a Flash-resident
-(PROGMEM) step program.
+8 KB SRAM: **~33 KB Flash + ~2.4 KB SRAM** for the basic sketch, no dynamic
+allocation, no message buffering — every request is parsed byte-by-byte by a
+Flash-resident (PROGMEM) step program.
 
 ```
-Flash:  34,668 B (13% of 256 KB)     SRAM: 2,643 B (32% of 8 KB)
+Flash:  32,572 B (12% of 256 KB)     SRAM: 2,405 B (29% of 8 KB)
+        (EthernetBasic example sketch)
 ```
 
 Protocol coverage (OPC UA Binary, SecurityPolicy#None):
@@ -16,28 +17,37 @@ Protocol coverage (OPC UA Binary, SecurityPolicy#None):
 |---|---|
 | HEL/ACK, ERR, CLO | TCP framing per OPC UA Part 6 |
 | OpenSecureChannel | Issue + Renew, anonymous |
-| FindServers / GetEndpoints | Discovery essentials |
+| FindServers / GetEndpoints | Discovery essentials, custom identity |
 | CreateSession / ActivateSession / CloseSession | One session per channel |
 | Browse | Organizes hierarchy, no continuation points |
-| Read | 12 attributes incl. Value, DataType, AccessLevel |
-| Write | Value, with node-class and type checking |
-| CreateSubscription / ModifySubscription / DeleteSubscriptions | Revised: 500 ms, lifetime 240, keep-alive 10; 2 subscriptions |
+| Read | 12 attributes incl. Value, DataType, AccessLevel, per-variable quality |
+| Write | Value, with node-class, read-only and type checking; onWrite callback |
+| CreateSubscription / ModifySubscription / DeleteSubscriptions | 2 subscriptions; runtime-configurable interval (default 500 ms) and keep-alive count |
 | CreateMonitoredItems / DeleteMonitoredItems | Value attribute, 8 items per session |
 | Publish | Async DataChangeNotifications + keep-alives, 4-deep request queue |
 | Server_NamespaceArray (i=2255) | `String[]` with the NS0 + application URIs |
 | Built-in DataType nodes | i=1, 3, 4, 5, 6, 7, 10, 12 resolve natively (Byte/UInt16/String too) |
 
-Library features (Stage 9): user-definable PROGMEM address space
-(`setAddressSpace`), onWrite callback (`onWrite`), per-variable quality
-(`setQuality`: Good / Uncertain / Bad / SensorFailure), per-variable
-read-only flag, Byte + UInt16 variable types, custom identity
-(`setIdentity`), and health getters (`isConnected`, `hasSession`,
-`activeSubscriptions`, `disconnect`).
+Library features:
+
+- **User-definable PROGMEM address space** (`setAddressSpace`) with the
+  `UA_NODE_OBJECT` / `UA_NODE_VAR_RO` / `UA_NODE_VAR_RW` macros — NS0
+  metadata is appended automatically. Per-variable read-only flags.
+- **onWrite callback** — react to client writes immediately (relays, PWM).
+- **Per-variable quality** (`setQuality`: Good / Uncertain / Bad /
+  SensorFailure) — reported in Read and in Publish notifications.
+- **Runtime-configurable** publishing interval (min 50 ms), idle/session
+  timeout (min 10 s) and keep-alive count — all negotiated with clients.
+- **Byte + UInt16 variable types**, custom application identity
+  (`setIdentity`), health getters (`isConnected`, `hasSession`,
+  `activeSubscriptions`, `disconnect`), and `lastError()` diagnostics.
 
 Verified against [opcua-asyncio](https://github.com/FreeOpcUa/opcua-asyncio)
-with **63 host tests** (AddressSanitizer-clean), including wire-level
-regression tests for malformed frames, null/empty arrays, `0x02` Numeric
-NodeIds, and DataValue encoding variants.
+with a **92-test host suite** (AddressSanitizer-clean), including
+wire-level regression tests for malformed frames, null/empty arrays,
+`0x02` Numeric NodeIds, DataValue encoding variants and subscription
+notification payloads — plus UaExpert hardware validation on a Mega 2560
++ W5100.
 
 ## Requirements
 
@@ -65,35 +75,26 @@ NodeIds, and DataValue encoding variants.
 #include <MegaOpcua.h>
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
-IPAddress ip(192, 168, 1, 177);
+IPAddress ip(192, 168, 0, 177);
 
 EthernetServer tcpServer(4840);
-EthernetClient activeClient;
-OpcUaServer opcua;              // ~1.4 KB state: declare globally!
-char endpointUrl[40];           // referenced by the server, keep alive
+OpcUaServer opcua;              // ~2 KB state: declare globally!
 
 void setup() {
     Ethernet.begin(mac, ip);
-    IPAddress local = Ethernet.localIP();
-    snprintf(endpointUrl, sizeof(endpointUrl), "opc.tcp://%u.%u.%u.%u:4840",
-             local[0], local[1], local[2], local[3]);
     tcpServer.begin();
-    opcua.begin(endpointUrl);
+    opcua.begin(Ethernet.localIP());   // formats "opc.tcp://<ip>:4840"
 }
 
 void loop() {
-    if (!activeClient || !activeClient.connected()) {
-        EthernetClient incoming = tcpServer.available();
-        if (incoming) activeClient = incoming;
-    }
-    opcua.poll(activeClient);
+    opcua.poll(tcpServer);   // accepts clients, resets state on disconnect
 
     // publish a live value (readable by clients on the next Read):
     // opcua.setFloat(4, analogRead(A0) / 1023.0f * 100.0f);
 }
 ```
 
-Seven ready-to-compile examples under `examples/`:
+Eight ready-to-compile examples under `examples/`:
 
 | Example | What it shows |
 |---|---|
@@ -116,8 +117,26 @@ and browse `Root → Objects → ArduinoMega`.
 | Method | Description |
 |---|---|
 | `void begin(const char *endpointUrl)` | Initialise server; the URL string is referenced, not copied — keep it in static storage |
+| `void begin(IPAddress ip, uint16_t port = 4840)` | Formats and stores `opc.tcp://<ip>:<port>` internally |
+| `void poll(EthernetServer &server)` | Full single-client lifecycle: polls the active client, resets state on disconnect, accepts the next one |
 | `void poll(EthernetClient &client)` | One poll cycle (framing, services, TX flush) |
 | `void poll(OpcUaTransport &transport)` | Poll against a custom transport |
+
+### Runtime configuration
+
+| Method | Description |
+|---|---|
+| `void setPublishInterval(uint32_t ms)` | Publishing/sampling interval (min 50 ms, default 500 ms) — negotiated with clients |
+| `void setIdleTimeout(uint32_t ms)` | Idle/session timeout (min 10 s, default 120 s) |
+| `void setKeepAliveCount(uint16_t n)` | Subscription keep-alive count (min 1, default 10) |
+| `void setIdentity(const char *uri, const char *name)` | Custom ApplicationUri / ApplicationName (RAM strings) |
+| `void setAddressSpace(nodes, count, names)` | Replace the address space with a custom PROGMEM table |
+| `void onWrite(cb, ctx)` | Callback fired immediately after a valid client write |
+| `void setQuality(idx, q)` | Per-variable quality: `UA_QUAL_GOOD`, `UA_QUAL_UNCERTAIN`, `UA_QUAL_BAD`, `UA_QUAL_BAD_SENSOR_FAILURE` |
+| `bool isConnected()` / `bool hasSession()` | Connection / session state |
+| `uint8_t activeSubscriptions()` | Number of active subscriptions |
+| `void disconnect()` | Drop the active client (e.g. E-stop) |
+| `uint32_t lastError()` / `void clearLastError()` | StatusCode of the last ERR frame or ServiceFault |
 
 ### Live value table (index → node)
 
@@ -129,10 +148,11 @@ and browse `Root → Objects → ArduinoMega`.
 | 3 | `UInt32Value` (ns=1;i=1004) | UInt32 | `4000000000` |
 | 4 | `FloatValue` (ns=1;i=1005) | Float | `3.14f` |
 
-Typed accessors: `getBool/setBool`, `getInt16/setInt16`, `getInt32/setInt32`,
-`getUInt32/setUInt32`, `getFloat/setFloat`, plus `rawValue/setRawValue` for
-the 32-bit storage word. Client writes land in the same table; values
-persist until power-cycle (SRAM).
+Typed accessors: `getBool/setBool`, `getByte/setByte`, `getUInt16/setUInt16`,
+`getInt16/setInt16`, `getInt32/setInt32`, `getUInt32/setUInt32`,
+`getFloat/setFloat`, plus `rawValue/setRawValue` for the 32-bit storage
+word. Client writes land in the same table; values persist until
+power-cycle (SRAM).
 
 ### Custom transports
 
@@ -148,41 +168,46 @@ Buffer sizes can be overridden with build flags:
 -DUA_RX_SCRATCH_SIZE=512 -DUA_TX_BUFFER_SIZE=2048
 ```
 
-Each `ua_server_t` adds ~1.3 KB of SRAM per instance; the shipped sizing
+Each `ua_server_t` adds ~1.9 KB of SRAM per instance; the shipped sizing
 matches the W5100's 2 KB socket buffers.
 
 ## Address space
 
 ```
 Root (ns=0;i=84) ─Organizes→ Objects (ns=0;i=85)
-                            └─Organizes→ ArduinoMega (ns=1;i=1000)
-                                          ├─ BoolValue   (ns=1;i=1001)
-                                          ├─ Int16Value  (ns=1;i=1002)
-                                          ├─ Int32Value  (ns=1;i=1003)
-                                          ├─ UInt32Value (ns=1;i=1004)
-                                          └─ FloatValue  (ns=1;i=1005)
+                             └─Organizes→ ArduinoMega (ns=1;i=1000)
+                                           ├─ BoolValue   (ns=1;i=1001)
+                                           ├─ Int16Value  (ns=1;i=1002)
+                                           ├─ Int32Value  (ns=1;i=1003)
+                                           ├─ UInt32Value (ns=1;i=1004)
+                                           └─ FloatValue  (ns=1;i=1005)
 ```
 
 All node metadata (names, class, types, hierarchy) is Flash-resident
-(PROGMEM); only live values occupy SRAM.
+(PROGMEM); only live values occupy SRAM. The NS0 metadata nodes
+(Organizes, ServerStatus.State, NamespaceArray, built-in DataTypes) are
+provided by the library and never appear in custom address spaces.
 
 ## Limitations
 
 - SecurityPolicy#None (plaintext) and anonymous identity only — expose the
   device on a trusted network.
 - One client / one session per `EthernetServer` instance.
-- Max 8 targets per Browse/Read/Write request; scalar variables only
-  (Boolean, Int16, Int32, UInt32, Float); no timestamps in Read results.
-- No Subscribe/MonitoredItems, no method calls, no historical access.
-- Values reset to defaults on power cycle.
+- Max 8 targets per Browse/Write request and 48 per Read request; scalar
+  variables only (Boolean, Byte, UInt16, Int16, Int32, UInt32, Float);
+  no timestamps in Read results.
+- Monitored items only on the Value attribute; no Events, no method
+  calls, no historical access, no retransmission queue.
+- Values reset to defaults on power cycle (see the EepromSetpoints
+  example for persistence).
 
 ## How it fits in 8 KB
 
 The core never buffers a full request or response message:
 
 - **Requests** are consumed byte-by-byte by a PROGMEM *step program*
-  (`ua_parser_t`): each step validates/captures one field; ~120 B of parser
-  state total, shared in a union across service types.
+  (`ua_parser_t`): each step validates/captures one field; ~200 B of
+  parser state total, shared in a union across service types.
 - **Responses** are assembled into a 1 KB TX buffer and flushed
   incrementally; the message size field is back-patched after assembly.
 - Node metadata and all strings live in Flash via `PROGMEM` with
@@ -190,15 +215,19 @@ The core never buffers a full request or response message:
 
 ## Testing
 
-The library core is exercised by a 63-test suite (pytest + opcua-asyncio +
+The library core is exercised by a 92-test suite (pytest + opcua-asyncio +
 raw-socket wire tests) running the same source on the host with
 AddressSanitizer and `-Wall -Wextra -Werror`:
 
-- Stage 0–5: framing, secure channel, discovery, sessions, browse
+- Stages 0–5: framing, secure channel, discovery, sessions, browse
 - Stage 6: Read/Write incl. type mismatches, invalid attributes, error
   DataValues, reconnect persistence
+- Stage 8: subscriptions — creation, monitored items, async notifications,
+  keep-alives, delete semantics, malformed-frame probes
+- Stage 9: custom address space, onWrite callback, quality, NamespaceArray,
+  DataType nodes, custom identity
 - Soak harness (`tests/soak_stage7.py`): repeated connect/browse/read/
-  write/close cycles plus malformed-frame probes
+  write/close cycles, validated on hardware
 
 ## License
 
