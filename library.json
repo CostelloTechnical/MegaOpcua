@@ -1,17 +1,17 @@
 {
     "name": "MegaOpcua",
-    "version": "0.11.6",
-    "description": "OPC UA server for Arduino Mega 2560 (Ethernet W5100/W5500), SecurityPolicy#None. Streaming PROGMEM-driven OPC UA Binary server: HEL/OPN framing, secure channel, anonymous sessions, Browse, Read and Write over a 5-node address space with 5 live scalar variables. Runs in about 33 KB of Flash and 2.6 KB of SRAM on a Mega 2560; no dynamic allocation. Verified against opcua-asyncio with 63 host tests (AddressSanitizer clean).",
+    "version": "1.0.0",
+    "description": "A single-client OPC UA binary server library (SecurityPolicy#None, anonymous) supporting Browse, Read, Write, and Subscriptions, optimized for the Arduino Mega 2560 over Ethernet.",
     "keywords": "opcua, opc-ua, scada, industrial, ethernet, tcp, server, w5100, w5500, atmega2560",
     "license": "MIT",
-    "homepage": "https://github.com/megaopcua/megaopcua",
+    "homepage": "https://github.com/CostelloTechnical/MegaOpcua",
     "repository": {
         "type": "git",
-        "url": "https://github.com/megaopcua/megaopcua.git"
+        "url": "https://github.com/CostelloTechnical/MegaOpcua.git"
     },
     "authors": [
         {
-            "name": "MegaOpcua Project Contributors",
+            "name": "Costello Technical",
             "maintainer": true
         }
     ],
