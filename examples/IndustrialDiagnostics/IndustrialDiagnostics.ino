@@ -17,6 +17,10 @@ const uint8_t LED_SESS_PIN  = 7;
 const uint8_t ESTOP_BTN_PIN = 8;  // Active-LOW momentary button to GND
 
 EthernetServer tcpServer(4840);
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
+
 OpcUaServer opcua;
 
 void setup() {
@@ -31,6 +35,7 @@ void setup() {
     tcpServer.begin();
 
     opcua.begin(Ethernet.localIP());
+    opcua.setVariableStorage(varValues, varQuality);
     opcua.setPublishInterval(250);   // 250 ms publish tick
     opcua.setKeepAliveCount(20);     // Keep-alive every 5 s (20 * 250 ms)
     opcua.setIdleTimeout(60000);     // Reap dead client after 60 s

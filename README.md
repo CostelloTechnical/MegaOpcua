@@ -31,8 +31,11 @@ Protocol coverage (OPC UA Binary, SecurityPolicy#None):
 Library features:
 
 - **User-definable PROGMEM address space** (`setAddressSpace`) with the
-  `UA_NODE_OBJECT` / `UA_NODE_VAR_RO` / `UA_NODE_VAR_RW` macros — NS0
-  metadata is appended automatically. Per-variable read-only flags.
+  `UA_NODE_OBJECT` / `UA_NODE_VAR_RO` / `UA_NODE_VAR_RW` macros — node
+  names are inline in the table (no parallel name arrays); NS0 metadata
+  is appended automatically. Per-variable read-only flags.
+- **Dynamic variable storage** (`setVariableStorage`) — sketch-owned
+  arrays of any size (3 variables or 50), values + quality codes.
 - **onWrite callback** — react to client writes immediately (relays, PWM).
 - **Per-variable quality** (`setQuality`: Good / Uncertain / Bad /
   SensorFailure) — reported in Read and in Publish notifications.
@@ -77,6 +80,10 @@ notification payloads — plus UaExpert hardware validation on a Mega 2560
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 IPAddress ip(192, 168, 0, 177);
 
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
+
 EthernetServer tcpServer(4840);
 OpcUaServer opcua;              // ~2 KB state: declare globally!
 
@@ -84,6 +91,7 @@ void setup() {
     Ethernet.begin(mac, ip);
     tcpServer.begin();
     opcua.begin(Ethernet.localIP());   // formats "opc.tcp://<ip>:4840"
+    opcua.setVariableStorage(varValues, varQuality);
 }
 
 void loop() {
@@ -118,6 +126,8 @@ and browse `Root → Objects → ArduinoMega`.
 |---|---|
 | `void begin(const char *endpointUrl)` | Initialise server; the URL string is referenced, not copied — keep it in static storage |
 | `void begin(IPAddress ip, uint16_t port = 4840)` | Formats and stores `opc.tcp://<ip>:<port>` internally |
+| `void setVariableStorage(values, quality)` | Attach the live-variable arrays (auto-sized via the template overload); zero-initializes and seeds defaults |
+| `void setAddressSpace(const ua_node_t *nodes, uint8_t count)` | Replace the address space with a custom PROGMEM table (names are inline in each node) |
 | `void poll(EthernetServer &server)` | Full single-client lifecycle: polls the active client, resets state on disconnect, accepts the next one |
 | `void poll(EthernetClient &client)` | One poll cycle (framing, services, TX flush) |
 | `void poll(OpcUaTransport &transport)` | Poll against a custom transport |
@@ -130,7 +140,6 @@ and browse `Root → Objects → ArduinoMega`.
 | `void setIdleTimeout(uint32_t ms)` | Idle/session timeout (min 10 s, default 120 s) |
 | `void setKeepAliveCount(uint16_t n)` | Subscription keep-alive count (min 1, default 10) |
 | `void setIdentity(const char *uri, const char *name)` | Custom ApplicationUri / ApplicationName (RAM strings) |
-| `void setAddressSpace(nodes, count, names)` | Replace the address space with a custom PROGMEM table |
 | `void onWrite(cb, ctx)` | Callback fired immediately after a valid client write |
 | `void setQuality(idx, q)` | Per-variable quality: `UA_QUAL_GOOD`, `UA_QUAL_UNCERTAIN`, `UA_QUAL_BAD`, `UA_QUAL_BAD_SENSOR_FAILURE` |
 | `bool isConnected()` / `bool hasSession()` | Connection / session state |

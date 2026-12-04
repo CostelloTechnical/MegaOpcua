@@ -154,28 +154,6 @@ static const char UA_TRANSPORT_PROFILE[] UA_PROGMEM =
  * Minimal Namespace 0 (Root, Objects) + one user folder with scalars.
  * All node metadata is Flash-resident; only values live in SRAM.      */
 
-/* Each string is individually Flash-resident; only the pointer table
- * would otherwise live in Flash while the literals sit in SRAM. */
-static const char ua_name_0[] UA_PROGMEM = "Root";
-static const char ua_name_1[] UA_PROGMEM = "Objects";
-static const char ua_name_2[] UA_PROGMEM = "ArduinoMega";
-static const char ua_name_3[] UA_PROGMEM = "BoolValue";
-static const char ua_name_4[] UA_PROGMEM = "Int16Value";
-static const char ua_name_5[] UA_PROGMEM = "Int32Value";
-static const char ua_name_6[] UA_PROGMEM = "UInt32Value";
-static const char ua_name_7[] UA_PROGMEM = "FloatValue";
-
-static const char * const UA_PROGMEM ua_default_names[] = {
-    ua_name_0,  /* 0: Root         */
-    ua_name_1,  /* 1: Objects      */
-    ua_name_2,  /* 2: ArduinoMega  */
-    ua_name_3,  /* 3: BoolValue    */
-    ua_name_4,  /* 4: Int16Value   */
-    ua_name_5,  /* 5: Int32Value   */
-    ua_name_6,  /* 6: UInt32Value  */
-    ua_name_7,  /* 7: FloatValue   */
-};
-
 /* NodeClass values live in opcua_server.h (Stage 9). */
 
 /* ns=0 NodeIds referenced by clients (UaExpert keep-alive / TypeCache). */
@@ -189,19 +167,14 @@ static const char * const UA_PROGMEM ua_default_names[] = {
 /* User-visible address space (Stage 9: replaceable via
  * ua_server_set_address_space()). The 5 variables are writable. */
 static const ua_node_t UA_PROGMEM ua_default_nodes[] = {
-    {0, 84,   UA_NC_OBJECT,   0, 0xFF,          UA_VT_NONE,   0, 0},
-    {0, 85,   UA_NC_OBJECT,   1, UA_NODE_ROOT,  UA_VT_NONE,   0, 0},
-    {1, 1000, UA_NC_OBJECT,   2, 1,             UA_VT_NONE,   0, 0},
-    {1, 1001, UA_NC_VARIABLE, 3, 2,             UA_VT_BOOL,   0,
-     UA_NODE_FLAG_WRITABLE},
-    {1, 1002, UA_NC_VARIABLE, 4, 2,             UA_VT_INT16,  1,
-     UA_NODE_FLAG_WRITABLE},
-    {1, 1003, UA_NC_VARIABLE, 5, 2,             UA_VT_INT32,  2,
-     UA_NODE_FLAG_WRITABLE},
-    {1, 1004, UA_NC_VARIABLE, 6, 2,             UA_VT_UINT32, 3,
-     UA_NODE_FLAG_WRITABLE},
-    {1, 1005, UA_NC_VARIABLE, 7, 2,             UA_VT_FLOAT,  4,
-     UA_NODE_FLAG_WRITABLE},
+    UA_NODE_OBJECT(0, 84,   "Root",        0xFF),
+    UA_NODE_OBJECT(0, 85,   "Objects",     0),
+    UA_NODE_OBJECT(1, 1000, "ArduinoMega", 1),
+    UA_NODE_VAR_RW(1, 1001, "BoolValue",   2, UA_VT_BOOL,   0),
+    UA_NODE_VAR_RW(1, 1002, "Int16Value",  2, UA_VT_INT16,  1),
+    UA_NODE_VAR_RW(1, 1003, "Int32Value",  2, UA_VT_INT32,  2),
+    UA_NODE_VAR_RW(1, 1004, "UInt32Value", 2, UA_VT_UINT32, 3),
+    UA_NODE_VAR_RW(1, 1005, "FloatValue",  2, UA_VT_FLOAT,  4),
 };
 
 /* NS0 metadata nodes: always present, never part of the user address
@@ -211,66 +184,43 @@ static const char UA_META_NS0_URI[] UA_PROGMEM =
     "http://opcfoundation.org/UA/";
 #define UA_META_NS0_URI_LEN (sizeof(UA_META_NS0_URI) - 1u)
 
-static const char ua_meta_n0[] UA_PROGMEM = "Organizes";
-static const char ua_meta_n1[] UA_PROGMEM = "State";
-static const char ua_meta_n2[] UA_PROGMEM = "NamespaceArray";
-static const char ua_meta_n3[] UA_PROGMEM = "Boolean";
-static const char ua_meta_n4[] UA_PROGMEM = "Byte";
-static const char ua_meta_n5[] UA_PROGMEM = "Int16";
-static const char ua_meta_n6[] UA_PROGMEM = "UInt16";
-static const char ua_meta_n7[] UA_PROGMEM = "Int32";
-static const char ua_meta_n8[] UA_PROGMEM = "UInt32";
-static const char ua_meta_n9[] UA_PROGMEM = "Float";
-static const char ua_meta_n10[] UA_PROGMEM = "String";
-
-static const char * const UA_PROGMEM ua_meta_names[] = {
-    ua_meta_n0, ua_meta_n1, ua_meta_n2, ua_meta_n3, ua_meta_n4,
-    ua_meta_n5, ua_meta_n6, ua_meta_n7, ua_meta_n8, ua_meta_n9,
-    ua_meta_n10
-};
-
 #define UA_META_COUNT 11u
 static const ua_node_t UA_PROGMEM ua_meta_nodes[UA_META_COUNT] = {
-    {0, UA_NID_ORGANIZES,         UA_NC_REFERENCE_TYPE, 0,  0xFF,
-     UA_VT_NONE,   0, 0},
-    {0, UA_NID_SERVER_STATUS_STATE, UA_NC_VARIABLE,     1,  0xFF,
-     UA_VT_INT32,  0, 0},
-    {0, UA_NID_NAMESPACE_ARRAY,   UA_NC_VARIABLE,       2,  0xFF,
+    {0, UA_NID_ORGANIZES, UA_NC_REFERENCE_TYPE, "Organizes", 0xFF,
+     UA_VT_NONE, 0, 0},
+    {0, UA_NID_SERVER_STATUS_STATE, UA_NC_VARIABLE, "State", 0xFF,
+     UA_VT_INT32, 0, 0},
+    {0, UA_NID_NAMESPACE_ARRAY, UA_NC_VARIABLE, "NamespaceArray", 0xFF,
      UA_VT_STRING, 0, 0},
-    {0, 1,  UA_NC_DATA_TYPE,      3,  0xFF, UA_VT_NONE,   0, 0}, /* Boolean */
-    {0, 3,  UA_NC_DATA_TYPE,      4,  0xFF, UA_VT_NONE,   0, 0}, /* Byte    */
-    {0, 4,  UA_NC_DATA_TYPE,      5,  0xFF, UA_VT_NONE,   0, 0}, /* Int16   */
-    {0, 5,  UA_NC_DATA_TYPE,      6,  0xFF, UA_VT_NONE,   0, 0}, /* UInt16  */
-    {0, 6,  UA_NC_DATA_TYPE,      7,  0xFF, UA_VT_NONE,   0, 0}, /* Int32   */
-    {0, 7,  UA_NC_DATA_TYPE,      8,  0xFF, UA_VT_NONE,   0, 0}, /* UInt32  */
-    {0, 10, UA_NC_DATA_TYPE,      9,  0xFF, UA_VT_NONE,   0, 0}, /* Float   */
-    {0, 12, UA_NC_DATA_TYPE,      10, 0xFF, UA_VT_NONE,   0, 0}, /* String  */
+    {0, 1,  UA_NC_DATA_TYPE, "Boolean", 0xFF, UA_VT_NONE, 0, 0},
+    {0, 3,  UA_NC_DATA_TYPE, "Byte",    0xFF, UA_VT_NONE, 0, 0},
+    {0, 4,  UA_NC_DATA_TYPE, "Int16",   0xFF, UA_VT_NONE, 0, 0},
+    {0, 5,  UA_NC_DATA_TYPE, "UInt16",  0xFF, UA_VT_NONE, 0, 0},
+    {0, 6,  UA_NC_DATA_TYPE, "Int32",   0xFF, UA_VT_NONE, 0, 0},
+    {0, 7,  UA_NC_DATA_TYPE, "UInt32",  0xFF, UA_VT_NONE, 0, 0},
+    {0, 10, UA_NC_DATA_TYPE, "Float",   0xFF, UA_VT_NONE, 0, 0},
+    {0, 12, UA_NC_DATA_TYPE, "String",  0xFF, UA_VT_NONE, 0, 0},
 };
-
-/* Resolve a PROGMEM name pointer for table index idx. */
-static const char *ua_node_name(const ua_server_t *srv, uint8_t idx) {
-    if (idx < srv->node_count) {
-        return (const char *)UA_PGM_READ_PTR(
-            srv->names + UA_PGM_READ_BYTE(&srv->nodes[idx].name_idx));
-    }
-    return (const char *)UA_PGM_READ_PTR(
-        ua_meta_names +
-        UA_PGM_READ_BYTE(&ua_meta_nodes[idx - srv->node_count].name_idx));
-}
 
 static ua_node_t ua_node_read(const ua_server_t *srv, uint8_t idx) {
     ua_node_t n;
     const ua_node_t *p = (idx < srv->node_count)
         ? &srv->nodes[idx]
         : &ua_meta_nodes[idx - srv->node_count];
-    n.ns       = UA_PGM_READ_BYTE(&p->ns);
-    n.id       = (uint16_t)UA_PGM_READ_WORD(&p->id);
-    n.nclass   = UA_PGM_READ_BYTE(&p->nclass);
-    n.name_idx = UA_PGM_READ_BYTE(&p->name_idx);
-    n.parent   = UA_PGM_READ_BYTE(&p->parent);
-    n.vtype    = UA_PGM_READ_BYTE(&p->vtype);
-    n.vidx     = UA_PGM_READ_BYTE(&p->vidx);
-    n.flags    = UA_PGM_READ_BYTE(&p->flags);
+    n.ns     = UA_PGM_READ_BYTE(&p->ns);
+    n.id     = (uint16_t)UA_PGM_READ_WORD(&p->id);
+    n.nclass = UA_PGM_READ_BYTE(&p->nclass);
+    {
+        uint8_t i;
+        for (i = 0; i < UA_NODE_NAME_MAX; i++) {
+            n.name[i] = (char)UA_PGM_READ_BYTE(&p->name[i]);
+        }
+        n.name[UA_NODE_NAME_MAX - 1u] = '\0';   /* guarantee termination */
+    }
+    n.parent = UA_PGM_READ_BYTE(&p->parent);
+    n.vtype  = UA_PGM_READ_BYTE(&p->vtype);
+    n.vidx   = UA_PGM_READ_BYTE(&p->vidx);
+    n.flags  = UA_PGM_READ_BYTE(&p->flags);
     return n;
 }
 
@@ -1983,12 +1933,14 @@ static bool ua_tx_put_variant_nodeid(ua_server_t *srv, uint8_t ns, uint32_t id) 
 }
 
 /* QualifiedName variant (builtin type 20). */
+/* QualifiedName variant (builtin type 20). The name is a RAM string
+ * (copied from PROGMEM into the node struct). */
 static bool ua_tx_put_variant_qname(ua_server_t *srv, uint8_t ns,
                                     const char *name, uint32_t len) {
     return ua_tx_put(srv, UA_VT_WIRE_QNAME) &&
            ua_tx_put(srv, ns) && ua_tx_put(srv, 0x00u) &&
            ua_tx_put_le32(srv, len) &&
-           ua_tx_put_pgm(srv, name, len);
+           ua_tx_put_ram(srv, name, len);
 }
 
 /* LocalizedText variant (builtin type 21, text-only). */
@@ -1997,7 +1949,7 @@ static bool ua_tx_put_variant_ltext(ua_server_t *srv,
     return ua_tx_put(srv, UA_VT_WIRE_LTEXT) &&
            ua_tx_put(srv, 0x02u) &&
            ua_tx_put_le32(srv, len) &&
-           ua_tx_put_pgm(srv, name, len);
+           ua_tx_put_ram(srv, name, len);
 }
 
 /* ---------------- Read response builders (Stage 6) ---------------- */
@@ -2018,8 +1970,9 @@ static bool ua_tx_put_dv_error(ua_server_t *srv, uint32_t status) {
 }
 
 static bool ua_tx_put_read_attr(ua_server_t *srv, const ua_node_t *n,
-                                uint32_t attr, const char *name) {
-    const uint32_t name_len = ua_pgm_strlen(name);
+                                uint32_t attr) {
+    const uint32_t name_len = (uint32_t)strlen(n->name);
+    const char *name = n->name;
     /* NamespaceArray (ns=0, i=2255): read-only String[] variable with
      * its own attribute set (ValueRank 1). */
     const bool is_nsarray =
@@ -2039,8 +1992,11 @@ static bool ua_tx_put_read_attr(ua_server_t *srv, const ua_node_t *n,
     case UA_ATTR_ACCESS_LEVEL:
     case UA_ATTR_USER_ACCESS_LEVEL:
         if (is_nsarray || n->nclass == UA_NC_VARIABLE) {
-            /* variable backed by the value table? */
-            if (is_nsarray || n->vidx < UA_MAX_VARIABLES) {
+            /* variable backed by the value table? (ServerStatus.State is
+             * served as a constant and needs no storage.) */
+            if (is_nsarray ||
+                (n->ns == 0u && n->id == UA_NID_SERVER_STATUS_STATE) ||
+                (srv->var_values != 0 && n->vidx < srv->var_count)) {
                 break;
             }
         }
@@ -2097,8 +2053,8 @@ static bool ua_tx_put_read_attr(ua_server_t *srv, const ua_node_t *n,
         }
         if (n->ns == 0u && n->id == UA_NID_SERVER_STATUS_STATE) {
             /* ServerStatus.State: constant ServerState::Running (0) —
-             * not backed by the live value table, so a user sketch
-             * writing var_values[5] can never corrupt it. */
+             * not backed by the value table, so a sketch can never
+             * corrupt it. */
             return ua_tx_put_variant_raw(srv, UA_VT_INT32, 0u);
         }
         if (srv->var_quality[n->vidx] != UA_QUAL_GOOD) {
@@ -2165,8 +2121,7 @@ static bool ua_put_read_body(ua_server_t *srv) {
         const ua_node_t n = ua_node_read(srv, (uint8_t)node);
         if (!ua_tx_put_read_attr(srv, &n,
                                  (i < UA_READ_MAX_TARGETS)
-                                     ? p->tgt.rd.read_attr[i] : 0xFFFFFFFFu,
-                                 ua_node_name(srv, (uint8_t)node))) {
+                                     ? p->tgt.rd.read_attr[i] : 0xFFFFFFFFu)) {
             return false;
         }
     }
@@ -2200,9 +2155,8 @@ static bool ua_put_write_body(ua_server_t *srv) {
                     /* Stage 9: read-only flag replaces the hardcoded
                      * ServerStatus.State check. */
                     status = UA_SC_BAD_NOT_WRITABLE;
-                } else if (n.vidx >= UA_MAX_VARIABLES) {
-                    /* misconfigured user table: never index past the
-                     * value table */
+                } else if (n.vidx >= srv->var_count) {
+                    /* misconfigured table or unconfigured storage */
                     status = UA_SC_BAD_ATTRIBUTE_ID_INVALID;
                 } else if (vt != n.vtype) {
                     status = UA_SC_BAD_TYPE_MISMATCH;
@@ -2241,8 +2195,7 @@ static uint8_t ua_node_child_count(const ua_server_t *srv, uint8_t idx) {
 
 static bool ua_tx_put_reference(ua_server_t *srv, uint8_t child_idx) {
     const ua_node_t n = ua_node_read(srv, child_idx);
-    const char *name = ua_node_name(srv, child_idx);
-    const uint32_t name_len = ua_pgm_strlen(name);
+    const uint32_t name_len = (uint32_t)strlen(n.name);
 
     if (!ua_tx_put_nid(srv, UA_REF_ORGANIZES) ||   /* referenceTypeId */
         !ua_tx_put(srv, 0x01u)) {                  /* isForward */
@@ -2257,12 +2210,12 @@ static bool ua_tx_put_reference(ua_server_t *srv, uint8_t child_idx) {
     if (!ua_tx_put(srv, n.ns) ||                   /* browseName ns: UInt16 */
         !ua_tx_put(srv, 0x00u) ||                  /*   (high byte, LE) */
         !ua_tx_put_le32(srv, name_len) ||          /* name String length */
-        !ua_tx_put_pgm(srv, name, name_len)) {
+        !ua_tx_put_ram(srv, n.name, name_len)) {
         return false;
     }
     if (!ua_tx_put(srv, 0x02u) ||                  /* displayName: text only */
         !ua_tx_put_le32(srv, name_len) ||          /* name String length */
-        !ua_tx_put_pgm(srv, name, name_len) ||
+        !ua_tx_put_ram(srv, n.name, name_len) ||
         !ua_tx_put_le32(srv, n.nclass) ||          /* nodeClass */
         !ua_tx_put(srv, 0x00u) ||                  /* typeDefinition: null */
         !ua_tx_put(srv, 0x00u)) {                  /*   ExpandedNodeId (TwoByte id 0) */
@@ -2443,9 +2396,10 @@ static bool ua_put_create_mi_body(ua_server_t *srv) {
             const ua_node_t n = ua_node_read(srv, (uint8_t)node);
             if (node >= (int)srv->node_count ||
                 n.nclass != UA_NC_VARIABLE ||
-                /* misconfigured custom table: never index past the
-                 * value table */
-                n.vidx >= UA_MAX_VARIABLES) {
+                srv->var_values == 0 ||
+                /* misconfigured custom table or unconfigured storage:
+                 * never index past the value table */
+                n.vidx >= srv->var_count) {
                 /* NS0 metadata "variables" (ServerStatus.State,
                  * NamespaceArray) are constants served by the read
                  * builder — they are not backed by var_values, so they
@@ -3114,26 +3068,23 @@ static void ua_rx_input(ua_server_t *srv, const uint8_t *data, size_t len,
 
 /* ---------------- Public API ---------------- */
 
-void ua_server_init(ua_server_t *srv) {
-    memset(srv, 0, sizeof(*srv));
-    /* Default address space (Stage 9: replaceable via
-     * ua_server_set_address_space()). */
-    srv->nodes = ua_default_nodes;
-    srv->names = ua_default_names;
-    srv->node_count = UA_DEFAULT_NODE_COUNT;
-    srv->pub_interval_ms = UA_SUB_PUB_INTERVAL_MS;
-    srv->idle_timeout_ms = UA_IDLE_TIMEOUT_MS;
-    srv->keep_alive_count = UA_SUB_KEEPALIVE_COUNT;
-    ua_reset_conn(srv);
-    /* Seed the live value table with static defaults (Stage 5). */
+/* Seed the live value table from the active address space (defaults
+ * per builtin type). Storage must be configured. */
+static void ua_seed_values(ua_server_t *srv) {
+    if (srv->var_values == 0) {
+        return;
+    }
+    memset(srv->var_values, 0,
+           sizeof(srv->var_values[0]) * srv->var_count);
     for (uint8_t i = 0; i < srv->node_count; i++) {
         const ua_node_t n = ua_node_read(srv, i);
         /* Non-tree metadata nodes (parent 0xFF) are not live variables:
          * their values are constants managed by the server. */
-        if (n.parent == 0xFF) {
+        if (n.parent == 0xFF || n.vtype == UA_VT_NONE) {
             continue;
         }
-        if (n.vtype == UA_VT_NONE) {
+        /* Guard: a user table must not index past the value table. */
+        if (n.vidx >= srv->var_count) {
             continue;
         }
         uint32_t raw = 0u;
@@ -3148,6 +3099,20 @@ void ua_server_init(ua_server_t *srv) {
         }
         srv->var_values[n.vidx] = raw;
     }
+}
+
+void ua_server_init(ua_server_t *srv) {
+    memset(srv, 0, sizeof(*srv));
+    /* Default address space (Stage 9: replaceable via
+     * ua_server_set_address_space()). */
+    srv->nodes = ua_default_nodes;
+    srv->node_count = UA_DEFAULT_NODE_COUNT;
+    srv->pub_interval_ms = UA_SUB_PUB_INTERVAL_MS;
+    srv->idle_timeout_ms = UA_IDLE_TIMEOUT_MS;
+    srv->keep_alive_count = UA_SUB_KEEPALIVE_COUNT;
+    ua_reset_conn(srv);
+    /* Live-variable storage is sketch-supplied (Stage 9.3):
+     * ua_server_set_variable_storage() activates it and seeds defaults. */
 }
 
 void ua_server_set_endpoint(ua_server_t *srv, const char *url) {
@@ -3163,36 +3128,35 @@ void ua_server_set_identity(ua_server_t *srv, const char *app_uri,
 }
 
 void ua_server_set_address_space(ua_server_t *srv, const ua_node_t *nodes,
-                                 uint8_t node_count,
-                                 const char * const *names) {
+                                 uint8_t node_count) {
     srv->nodes = nodes;
-    srv->names = names;
     srv->node_count = node_count;
     /* Re-seed the live value table for the new address space and clear
      * per-variable state (quality codes refer to the old table). */
-    memset(srv->var_values, 0, sizeof(srv->var_values));
-    memset(srv->var_quality, 0, sizeof(srv->var_quality));
-    for (uint8_t i = 0; i < srv->node_count; i++) {
-        const ua_node_t n = ua_node_read(srv, i);
-        if (n.parent == 0xFF || n.vtype == UA_VT_NONE) {
-            continue;
-        }
-        /* Guard: a user table must not index past the value table. */
-        if (n.vidx >= UA_MAX_VARIABLES) {
-            continue;
-        }
-        uint32_t raw = 0u;
-        switch (n.vtype) {
-        case UA_VT_BOOL:   raw = 1u;                        break;
-        case UA_VT_INT16:  raw = (uint32_t)(int32_t)-42;    break;
-        case UA_VT_INT32:  raw = 123456u;                   break;
-        case UA_VT_UINT32: raw = 4000000000u;               break;
-        case UA_VT_FLOAT:  raw = 0x4048F5C3u;               /* 3.14f */
-                           break;
-        default:           raw = 0u;                        break;
-        }
-        srv->var_values[n.vidx] = raw;
+    if (srv->var_quality != 0) {
+        memset(srv->var_quality, 0,
+               sizeof(srv->var_quality[0]) * srv->var_count);
     }
+    ua_seed_values(srv);
+}
+
+/* Stage 9.3: attach sketch-owned variable storage (values + quality).
+ * Both arrays are zero-initialized, then defaults for the active
+ * address space are seeded. */
+void ua_server_set_variable_storage(ua_server_t *srv,
+                                    uint32_t *values,
+                                    uint8_t *quality,
+                                    uint8_t count) {
+    srv->var_values = values;
+    srv->var_quality = quality;
+    srv->var_count = count;
+    if (values != 0 && count != 0u) {
+        memset(values, 0, sizeof(values[0]) * count);
+    }
+    if (quality != 0 && count != 0u) {
+        memset(quality, 0, sizeof(quality[0]) * count);
+    }
+    ua_seed_values(srv);
 }
 
 void ua_server_set_write_cb(ua_server_t *srv, ua_write_cb_t cb, void *ctx) {
@@ -3201,7 +3165,8 @@ void ua_server_set_write_cb(ua_server_t *srv, ua_write_cb_t cb, void *ctx) {
 }
 
 void ua_server_set_quality(ua_server_t *srv, uint8_t vidx, uint8_t qual) {
-    if (vidx < UA_MAX_VARIABLES && qual <= UA_QUAL_BAD_SENSOR_FAILURE) {
+    if (srv->var_quality != 0 && vidx < srv->var_count &&
+        qual <= UA_QUAL_BAD_SENSOR_FAILURE) {
         srv->var_quality[vidx] = qual;
     }
 }

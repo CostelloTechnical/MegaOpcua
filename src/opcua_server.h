@@ -14,7 +14,17 @@ extern "C" {
  * no ContinuationPoints — feasibility study §6.7). 8 covers UaExpert and
  * asyncua read_data_value() (5 attributes per node) with headroom. */
 #define UA_BROWSE_MAX_TARGETS 8u
-/* Live variable value table size (Stage 5/6) */
+
+/* Max inline node name length (incl. NUL). Configurable so custom
+ * address spaces can carry longer names; a longer literal fails
+ * compilation instead of being truncated. */
+#ifndef UA_NODE_NAME_MAX
+#define UA_NODE_NAME_MAX 20u
+#endif
+
+/* Default live-variable storage size for the built-in address space
+ * (storage itself is supplied by the sketch — see
+ * ua_server_set_variable_storage()). */
 #define UA_MAX_VARIABLES 8u
 
 /* Builtin DataType NodeIds (OPC UA Part 6, ns 0) */
@@ -46,12 +56,13 @@ typedef enum {
 /* Callback invoked immediately after a valid client Write (Stage 9) */
 typedef void (*ua_write_cb_t)(uint8_t vidx, uint32_t raw, void *ctx);
 
-/* Static PROGMEM node descriptor (user-definable address space, Stage 9) */
+/* Static PROGMEM node descriptor (user-definable address space, Stage 9).
+ * Names are inline — no parallel name table is needed. */
 typedef struct __attribute__((packed)) {
     uint8_t  ns;        /* namespace index (0 = NS0, 1 = user) */
     uint16_t id;        /* numeric NodeId within namespace     */
     uint8_t  nclass;    /* UA_NC_OBJECT / UA_NC_VARIABLE / ... */
-    uint8_t  name_idx;  /* index into the names[] table        */
+    char     name[UA_NODE_NAME_MAX]; /* inline BrowseName, NUL-terminated */
     uint8_t  parent;    /* table index of parent, 0xFF = none  */
     uint8_t  vtype;     /* builtin DataType id (0 for objects) */
     uint8_t  vidx;      /* index into var_values[]             */
@@ -59,12 +70,12 @@ typedef struct __attribute__((packed)) {
 } ua_node_t;
 
 /* Convenience macros for building custom PROGMEM address spaces */
-#define UA_NODE_OBJECT(ns, id, name_idx, parent) \
-    {(ns), (id), UA_NC_OBJECT, (name_idx), (parent), UA_VT_NONE, 0u, 0u}
-#define UA_NODE_VAR_RO(ns, id, name_idx, parent, vtype, vidx) \
-    {(ns), (id), UA_NC_VARIABLE, (name_idx), (parent), (vtype), (vidx), 0u}
-#define UA_NODE_VAR_RW(ns, id, name_idx, parent, vtype, vidx) \
-    {(ns), (id), UA_NC_VARIABLE, (name_idx), (parent), (vtype), (vidx), \
+#define UA_NODE_OBJECT(ns, id, name, parent) \
+    {(ns), (id), UA_NC_OBJECT, (name), (parent), UA_VT_NONE, 0u, 0u}
+#define UA_NODE_VAR_RO(ns, id, name, parent, vtype, vidx) \
+    {(ns), (id), UA_NC_VARIABLE, (name), (parent), (vtype), (vidx), 0u}
+#define UA_NODE_VAR_RW(ns, id, name, parent, vtype, vidx) \
+    {(ns), (id), UA_NC_VARIABLE, (name), (parent), (vtype), (vidx), \
      UA_NODE_FLAG_WRITABLE}
 
 /* Subscription limits (Stage 8). 2 subscriptions: UaExpert opens one for
@@ -244,8 +255,13 @@ typedef struct {
    /* Scratch for streaming field parsing (not a message buffer) */
    uint8_t  rx_scratch[UA_RX_SCRATCH_SIZE];
 
-   /* Live variable values (raw bits; typed access in Stage 6 Read) */
-   uint32_t var_values[UA_MAX_VARIABLES];
+   /* Live variable storage (Stage 9.3: sketch-supplied, pointer-based).
+    * NULL until ua_server_set_variable_storage() — an unconfigured
+     * server serves only the NS0 metadata nodes and fails all
+     * variable accesses safely. */
+   uint32_t *var_values;
+   uint8_t  *var_quality;
+   uint8_t   var_count;
 
    /* Stage 9: custom identity (NULL = PROGMEM defaults) */
    const char *app_uri;
@@ -254,15 +270,11 @@ typedef struct {
    /* Stage 9: active PROGMEM address space (defaults to the built-in
     * 8-node tree; NS0 metadata nodes are always appended internally) */
    const ua_node_t *nodes;
-   const char * const *names;
    uint8_t node_count;
 
    /* Stage 9: write callback */
    ua_write_cb_t on_write;
    void *on_write_ctx;
-
-   /* Stage 9: per-variable DataValue quality (ua_quality_t) */
-   uint8_t var_quality[UA_MAX_VARIABLES];
 
    /* Stage 9.1: revised publishing/sampling interval (ms) — the sketch
     * may change it at runtime (min 50 ms, default 500 ms) */
@@ -294,12 +306,20 @@ void ua_server_poll(ua_server_t *srv, const ua_transport_t *io);
 void ua_server_set_identity(ua_server_t *srv, const char *app_uri,
                             const char *app_name);
 
-/* Replace the address space with a user PROGMEM table. NS0 metadata
- * (Organizes, ServerStatus.State, NamespaceArray, DataType nodes) is
- * provided by the library and needs no entries in the user table. */
+/* Replace the address space with a user PROGMEM table. Node names are
+ * inline in each node. NS0 metadata (Organizes, ServerStatus.State,
+ * NamespaceArray, DataType nodes) is provided by the library and needs
+ * no entries in the user table. */
 void ua_server_set_address_space(ua_server_t *srv, const ua_node_t *nodes,
-                                 uint8_t node_count,
-                                 const char * const *names);
+                                 uint8_t node_count);
+
+/* Stage 9.3: point the live-variable storage at sketch-owned arrays
+ * (values + quality, both indexed by vidx). Zero-initializes both
+ * arrays and seeds defaults for the active address space. */
+void ua_server_set_variable_storage(ua_server_t *srv,
+                                    uint32_t *values,
+                                    uint8_t *quality,
+                                    uint8_t count);
 
 /* Callback fired immediately after a valid client Write. */
 void ua_server_set_write_cb(ua_server_t *srv, ua_write_cb_t cb, void *ctx);

@@ -30,6 +30,10 @@ IPAddress ip(192, 168, 0, 177);
 
 EthernetServer tcpServer(4840);
 EthernetClient activeClient;
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
+
 OpcUaServer opcua;
 
 void setup() {
@@ -38,6 +42,7 @@ void setup() {
 
     // Literal endpoint URL stays alive for the lifetime of the sketch
     opcua.begin("opc.tcp://192.168.0.177:4840");
+    opcua.setVariableStorage(varValues, varQuality);
 }
 
 void loop() {

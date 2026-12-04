@@ -14,6 +14,10 @@ const uint8_t RELAY_PIN = LED_BUILTIN;
 const uint8_t PWM_PIN   = 5;  // Hardware PWM pin on Mega 2560
 
 EthernetServer tcpServer(4840);
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
+
 OpcUaServer opcua;
 
 static void handleClientWrite(uint8_t vidx, uint32_t raw, void * /*ctx*/) {
@@ -39,6 +43,7 @@ void setup() {
     tcpServer.begin();
 
     opcua.begin(Ethernet.localIP());
+    opcua.setVariableStorage(varValues, varQuality);
     opcua.setBool(0, false);
     opcua.setInt16(1, 0);
     opcua.onWrite(handleClientWrite);

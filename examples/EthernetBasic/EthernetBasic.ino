@@ -14,12 +14,17 @@ byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 IPAddress ip(192, 168, 0, 177);
 
 EthernetServer tcpServer(4840);
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
+
 OpcUaServer opcua;
 
 void setup() {
     Ethernet.begin(mac, ip);
     tcpServer.begin();
     opcua.begin(Ethernet.localIP());
+    opcua.setVariableStorage(varValues, varQuality);
 }
 
 void loop() {

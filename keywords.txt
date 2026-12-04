@@ -39,3 +39,5 @@ setKeepAliveCount	KEYWORD2
 keepAliveCount	KEYWORD2
 lastError	KEYWORD2
 clearLastError	KEYWORD2
+setVariableStorage	KEYWORD2
+UA_NODE_NAME_MAX	LITERAL1

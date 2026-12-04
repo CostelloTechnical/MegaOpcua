@@ -158,15 +158,15 @@ public:
     /* ---- Live value table (raw 32-bit words) ------------------------ *
      * Index map of the shipped address space (see README):
      *   0 BoolValue, 1 Int16Value, 2 Int32Value, 3 UInt32Value,
-     *   4 FloatValue. Only indices 0..4 back OPC UA nodes — 5..7 are
-     *   reserved for future server metadata. Values persist until
-     *   reset (SRAM, per boot).                                       */
+     *   4 FloatValue. Storage is supplied by the sketch via
+     *   setVariableStorage(). Values persist until reset (SRAM).    */
 
     uint32_t rawValue(uint8_t idx) const {
-        return (idx < UA_MAX_VARIABLES) ? _srv.var_values[idx] : 0u;
+        return (_srv.var_values != 0 && idx < _srv.var_count)
+            ? _srv.var_values[idx] : 0u;
     }
     void setRawValue(uint8_t idx, uint32_t raw) {
-        if (idx < UA_MAX_VARIABLES) {
+        if (_srv.var_values != 0 && idx < _srv.var_count) {
             _srv.var_values[idx] = raw;
         }
     }
@@ -216,9 +216,21 @@ public:
 
     /* Replace the address space with a user PROGMEM table (NS0 metadata
      * nodes are provided by the library automatically). */
-    void setAddressSpace(const ua_node_t *nodes, uint8_t count,
-                         const char * const *names) {
-        ua_server_set_address_space(&_srv, nodes, count, names);
+    void setAddressSpace(const ua_node_t *nodes, uint8_t count) {
+        ua_server_set_address_space(&_srv, nodes, count);
+    }
+
+    /* Attach sketch-owned live-variable storage (values + quality,
+     * indexed by vidx). Zero-initializes both and seeds defaults. */
+    void setVariableStorage(uint32_t *values, uint8_t *quality,
+                            uint8_t count) {
+        ua_server_set_variable_storage(&_srv, values, quality, count);
+    }
+
+    /* Convenience overload: the array length is deduced automatically. */
+    template <uint8_t N>
+    void setVariableStorage(uint32_t (&values)[N], uint8_t (&quality)[N]) {
+        setVariableStorage(values, quality, N);
     }
 
     /* Callback fired immediately after a valid client Write. */

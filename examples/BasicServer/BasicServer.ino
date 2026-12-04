@@ -14,37 +14,25 @@
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x08 };
 IPAddress ip(192, 168, 0, 179);
 
-// Flash-resident node names (0 bytes SRAM)
-static const char n0[] UA_PROGMEM = "Root";
-static const char n1[] UA_PROGMEM = "Objects";
-static const char n2[] UA_PROGMEM = "BasicTypes";
-static const char n3[] UA_PROGMEM = "BoolValue";
-static const char n4[] UA_PROGMEM = "ByteValue";
-static const char n5[] UA_PROGMEM = "UInt16Value";
-static const char n6[] UA_PROGMEM = "Int16Value";
-static const char n7[] UA_PROGMEM = "UInt32Value";
-static const char n8[] UA_PROGMEM = "Int32Value";
-static const char n9[] UA_PROGMEM = "FloatValue";
-
-static const char * const UA_PROGMEM nodeNames[] = {
-    n0, n1, n2, n3, n4, n5, n6, n7, n8, n9
-};
-
 // One variable per supported builtin type (vidx = value-table slot)
 static const ua_node_t UA_PROGMEM nodes[] = {
-    UA_NODE_OBJECT(0, 84,   0, 0xFF),                 // [0] Root
-    UA_NODE_OBJECT(0, 85,   1, 0),                    // [1] Objects
-    UA_NODE_OBJECT(1, 3000, 2, 1),                    // [2] BasicTypes
-    UA_NODE_VAR_RW(1, 3001, 3, 2, UA_VT_BOOL,   0),   // [3] BoolValue
-    UA_NODE_VAR_RW(1, 3002, 4, 2, UA_VT_BYTE,   1),   // [4] ByteValue
-    UA_NODE_VAR_RW(1, 3003, 5, 2, UA_VT_UINT16, 2),   // [5] UInt16Value
-    UA_NODE_VAR_RW(1, 3004, 6, 2, UA_VT_INT16,  3),   // [6] Int16Value
-    UA_NODE_VAR_RW(1, 3005, 7, 2, UA_VT_UINT32, 4),   // [7] UInt32Value
-    UA_NODE_VAR_RW(1, 3006, 8, 2, UA_VT_INT32,  5),   // [8] Int32Value
-    UA_NODE_VAR_RW(1, 3007, 9, 2, UA_VT_FLOAT,  6),   // [9] FloatValue
+    UA_NODE_OBJECT(0, 84,   "Root",        0xFF),      // [0] Root
+    UA_NODE_OBJECT(0, 85,   "Objects",     0),         // [1] Objects
+    UA_NODE_OBJECT(1, 3000, "BasicTypes",  1),         // [2] BasicTypes
+    UA_NODE_VAR_RW(1, 3001, "BoolValue",   2, UA_VT_BOOL,   0),   // [3]
+    UA_NODE_VAR_RW(1, 3002, "ByteValue",   2, UA_VT_BYTE,   1),   // [4]
+    UA_NODE_VAR_RW(1, 3003, "UInt16Value", 2, UA_VT_UINT16, 2),   // [5]
+    UA_NODE_VAR_RW(1, 3004, "Int16Value",  2, UA_VT_INT16,  3),   // [6]
+    UA_NODE_VAR_RW(1, 3005, "UInt32Value", 2, UA_VT_UINT32, 4),   // [7]
+    UA_NODE_VAR_RW(1, 3006, "Int32Value",  2, UA_VT_INT32,  5),   // [8]
+    UA_NODE_VAR_RW(1, 3007, "FloatValue",  2, UA_VT_FLOAT,  6),   // [9]
 };
 
 static const uint8_t NODE_COUNT = sizeof(nodes) / sizeof(nodes[0]);
+
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
 
 EthernetServer tcpServer(4840);
 OpcUaServer opcua;
@@ -56,7 +44,8 @@ void setup() {
     tcpServer.begin();
 
     opcua.begin(Ethernet.localIP());
-    opcua.setAddressSpace(nodes, NODE_COUNT, nodeNames);
+    opcua.setVariableStorage(varValues, varQuality);
+    opcua.setAddressSpace(nodes, NODE_COUNT);
 
     // Representative starting values for each type
     opcua.setBool(0, true);

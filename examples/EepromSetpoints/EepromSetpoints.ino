@@ -21,6 +21,10 @@ struct Setpoints {
 };
 
 EthernetServer tcpServer(4840);
+// Live-variable storage (values + quality), indexed by vidx
+static uint32_t varValues[8];
+static uint8_t  varQuality[8];
+
 OpcUaServer opcua;
 static Setpoints cfg;
 static bool eepromDirty = false;
@@ -49,6 +53,7 @@ void setup() {
     tcpServer.begin();
 
     opcua.begin(Ethernet.localIP());
+    opcua.setVariableStorage(varValues, varQuality);
     opcua.setInt16(1, cfg.tempLimit);
     opcua.setFloat(4, cfg.pidGain);
     opcua.onWrite(onSetpointWrite);
