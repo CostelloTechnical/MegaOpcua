@@ -7,6 +7,34 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Empty `UserNameIdentityToken` no longer authenticates** — a token
+  with the UserName TypeId (324), encoding byte 0x01 and a zero-length
+  body previously skipped straight to `ua_auth_finish()` with
+  `auth_fail == 0`, marking the session authenticated without checking
+  any credentials. An empty body (and a token TypeId outside NS0) now
+  fails the check and returns `BadUserAccessDenied`.
+- **`ActivateSession` is enforced before data access** — `CreateSession`
+  used to set `session_active` immediately, so a custom client that
+  ignored a `BadUserAccessDenied` fault could still Browse/Read/Write.
+  A new `session_activated` flag is set only on a successful
+  `ActivateSession` (cleared by `CloseSession` and on disconnect) and,
+  when credentials are configured, every non-discovery/non-session
+  service (including Publish) returns `BadSessionNotActivated`
+  (0x80270000) until then. Anonymous mode is unchanged; 1 byte of state.
+- **Foreign identity tokens drained correctly** — when credentials are
+  enabled and a client presents a non-`UserNameIdentityToken` (e.g.
+  `AnonymousIdentityToken` or `X509IdentityToken`), the parser now drains
+  the token's declared ExtensionObject body (`phase = 11`) instead of
+  reinterpreting its first bytes as an `EncryptionAlgorithm` String
+  length; the client gets a clean `BadUserAccessDenied` instead of a
+  framing error.
+- **Null `LocaleIds[]` accepted** — `ActivateSession` LocaleIds is a
+  nullable `String[]`; the `-1` (0xFFFFFFFF) encoding is now treated like
+  the other array ops (`n < -1` fails, `n <= 0` skips), so clients such
+  as opcua-asyncio that send `LocaleIds = null` can authenticate.
+- **`library.properties` packaging** — the long description had lost its
+  `paragraph=` key (Arduino lint: LP005 / LS001). Restored, and the
+  sentence/paragraph now mention the optional authentication.
 - **Stalled client after deleting a subscription** — deleting the last
   active subscription no longer silently wipes the queued
   `PublishRequest`s: UaExpert keeps them in flight, and dropping them
@@ -24,6 +52,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   parser union (2.4 -> 2.7 KB static on the basic sketch).
 
 ### Added
+- **Optional username/password authentication** — `setCredentials(user, pass)`
+  (C API: `ua_server_set_credentials()`). When a username is set the
+  endpoint advertises the `username` `UserTokenPolicy` instead of
+  `anonymous`, and `ActivateSession` streams/compares the
+  `UserNameIdentityToken` (PolicyId, UserName, Password, EncryptionAlgorithm)
+  byte-by-byte; a mismatch returns `BadUserAccessDenied` (0x801F0000).
+  Anonymous remains the default and costs nothing; credentials add 4 bytes
+  to `ua_server_t` and reuse the existing parser union. The strings are
+  referenced, not copied (keep them in static storage).
 - **Configurable monitored-item capacity** — `UA_MAX_MON_ITEMS` is now a
   build flag (`#ifndef`, default **34**, e.g. all Controllino MAXI I/O
   points at once); `UA_PROG_DEL_MI` uses it too, so a single

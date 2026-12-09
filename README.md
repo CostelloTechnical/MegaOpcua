@@ -18,7 +18,7 @@ Protocol coverage (OPC UA Binary, SecurityPolicy#None):
 | HEL/ACK, ERR, CLO | TCP framing per OPC UA Part 6 |
 | OpenSecureChannel | Issue + Renew, anonymous |
 | FindServers / GetEndpoints | Discovery essentials, custom identity |
-| CreateSession / ActivateSession / CloseSession | One session per channel |
+| CreateSession / ActivateSession / CloseSession | One session per channel; optional username/password identity |
 | Browse | Organizes hierarchy, no continuation points |
 | Read | 12 attributes incl. Value, DataType, AccessLevel, per-variable quality |
 | Write | Value, with node-class, read-only and type checking; onWrite callback |
@@ -39,6 +39,12 @@ Library features:
 - **Configurable monitored-item storage** (`setMonitoredItemStorage`) —
   sketch-owned item table of any size (e.g. 34 for a Controllino MAXI
   of I/O); the built-in fallback holds 8.
+- **Optional username/password authentication** (`setCredentials`) —
+  UaExpert/Kepware clients switch from Anonymous to Username; NULL
+  credentials keep anonymous-only mode (default, 5 bytes of state).
+  Once credentials are configured, Browse/Read/Write and the
+  subscription services require a successful `ActivateSession`:
+  `CreateSession` alone returns `BadSessionNotActivated` (0x80270000).
 - **onWrite callback** — react to client writes immediately (relays, PWM).
 - **Per-variable quality** (`setQuality`: Good / Uncertain / Bad /
   SensorFailure) — reported in Read and in Publish notifications.
@@ -49,7 +55,7 @@ Library features:
   `activeSubscriptions`, `disconnect`), and `lastError()` diagnostics.
 
 Verified against [opcua-asyncio](https://github.com/FreeOpcUa/opcua-asyncio)
-with a **92-test host suite** (AddressSanitizer-clean), including
+with a **115-test host suite** (AddressSanitizer-clean), including
 wire-level regression tests for malformed frames, null/empty arrays,
 `0x02` Numeric NodeIds, DataValue encoding variants and subscription
 notification payloads — plus UaExpert hardware validation on a Mega 2560
@@ -142,6 +148,7 @@ and browse `Root → Objects → ArduinoMega`.
 | `void setPublishInterval(uint32_t ms)` | Publishing/sampling interval (min 50 ms, default 500 ms) — negotiated with clients |
 | `void setIdleTimeout(uint32_t ms)` | Idle/session timeout (min 10 s, default 120 s) |
 | `void setKeepAliveCount(uint16_t n)` | Subscription keep-alive count (min 1, default 10) |
+| `void setCredentials(const char *username, const char *password)` | Require username/password on ActivateSession; the strings are referenced, not copied (NULL = anonymous only, the default). The endpoint then advertises the `username` UserTokenPolicy |
 | `void setIdentity(const char *uri, const char *name)` | Custom ApplicationUri / ApplicationName (RAM strings) |
 | `void onWrite(cb, ctx)` | Callback fired immediately after a valid client write |
 | `void setQuality(idx, q)` | Per-variable quality: `UA_QUAL_GOOD`, `UA_QUAL_UNCERTAIN`, `UA_QUAL_BAD`, `UA_QUAL_BAD_SENSOR_FAILURE` |
@@ -203,10 +210,12 @@ provided by the library and never appear in custom address spaces.
 
 ## Limitations
 
-- SecurityPolicy#None (plaintext) and anonymous identity only — expose the
-  device on a trusted network.
+- SecurityPolicy#None (plaintext). Identity is anonymous by default or
+  username/password when `setCredentials()` is called; because the policy
+  is None the token travels **unencrypted** — this is access control, not
+  transport security. Expose the device on a trusted network.
 - One client / one session per `EthernetServer` instance.
-- Max 8 targets per Browse/Write request and 48 per Read request; scalar
+- Max 8 targets per Browse/Write request and 128 per Read request; scalar
   variables only (Boolean, Byte, UInt16, Int16, Int32, UInt32, Float);
   no timestamps in Read results.
 - Monitored items only on the Value attribute; no Events, no method

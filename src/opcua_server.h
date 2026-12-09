@@ -192,6 +192,19 @@ typedef struct {
            uint8_t  ds_idx;
            uint32_t ds_ids[UA_MAX_MON_ITEMS];
        } ds;
+       /* ActivateSession credentials check (Stage 9.4). The view backs
+        * two parser ops (LocaleIds[] skip + UserIdentityToken compare),
+        * so some scratch fields are shared per-op lifetime. */
+       struct {
+           uint8_t  auth_ok;    /* 1 if the token matched              */
+           uint8_t  auth_fail;  /* 1 on any mismatch (Stage 9.4)       */
+           uint8_t  str_left;   /* LocaleIds[] / strings remaining     */
+           uint16_t cmp_pos;    /* byte-compare position               */
+           uint16_t user_len;   /* scratch: token field length         */
+           uint16_t pass_len;
+           uint32_t body_left;  /* ExtObj body bytes remaining         */
+           uint32_t tok_id;     /* UserIdentityToken TypeId            */
+       } auth;
    } tgt;
 } ua_parser_t;
 
@@ -242,6 +255,7 @@ typedef struct {
    uint32_t session_id;         /* numeric id behind SessionId NodeId     */
    uint32_t session_token_id;   /* numeric id behind AuthenticationToken */
    uint8_t  session_active;
+   uint8_t  session_activated;  /* ActivateSession succeeded (Stage 9.4)  */
 
    /* TX assembly buffer (single-message responses, back-patched size) */
    uint8_t  tx_buf[UA_TX_BUFFER_SIZE];
@@ -284,6 +298,10 @@ typedef struct {
    /* Stage 9: write callback */
    ua_write_cb_t on_write;
    void *on_write_ctx;
+
+   /* Stage 9.4: required credentials (NULL = anonymous only) */
+   const char *auth_user;
+   const char *auth_pass;
 
    /* Stage 9.1: revised publishing/sampling interval (ms) — the sketch
     * may change it at runtime (min 50 ms, default 500 ms) */
@@ -340,6 +358,12 @@ void ua_server_set_variable_storage(ua_server_t *srv,
 void ua_server_set_monitored_item_storage(ua_server_t *srv,
                                           ua_mon_item_t *items,
                                           uint8_t capacity);
+
+/* Stage 9.4: require username/password on ActivateSession.
+ * NULL credentials (the default) keep anonymous-only mode. */
+void ua_server_set_credentials(ua_server_t *srv,
+                               const char *username,
+                               const char *password);
 
 /* Callback fired immediately after a valid client Write. */
 void ua_server_set_write_cb(ua_server_t *srv, ua_write_cb_t cb, void *ctx);

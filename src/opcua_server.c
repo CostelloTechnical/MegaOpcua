@@ -2,14 +2,21 @@
 #include <string.h>
 
 /* =======================================================================
- * Stage 2: SecureChannel (SecurityPolicy#None)
+ * MegaOpcua server core — Stages 1-9.4 (SecurityPolicy#None)
  *
- * - HEL/ACK, ERR, CLO framing (Stage 1)
- * - OpenSecureChannel (Issue + Renew) with asymmetric security header
- * - MSG framing: symmetric header, sequence-number & token validation,
- *   ServiceFault(Bad_ServiceUnsupported) for not-yet-implemented services
- * - CLO: drain CloseSecureChannelRequest body, then close socket (Part 6:
- *   the server never responds to CLO)
+ * - HEL/ACK, ERR, CLO messages with single-chunk framing (Stage 1)
+ * - OpenSecureChannel (Issue + Renew) with asymmetric security header;
+ *   MSG symmetric header, sequence-number & token validation (Stage 2)
+ * - Discovery: GetEndpoints, FindServers (Stage 3)
+ * - Session lifecycle: CreateSession / ActivateSession / CloseSession,
+ *   anonymous or optional UserName/Password identity (Stages 4, 9.4)
+ * - Browse / Read / Write with DataType metadata, per-variable quality,
+ *   read-only flags and an onWrite callback (Stages 5, 6, 9)
+ * - Subscriptions: Create/Modify/Delete, async Publish with keep-alives,
+ *   DataChangeNotifications and MoreNotifications pagination (Stage 8)
+ * - Runtime configuration (publish interval, idle timeout, keep-alive,
+ *   variable/monitored-item storage, credentials) and lastError()
+ *   diagnostics (Stages 9.1-9.4)
  *
  * Streaming design: bodies are consumed byte-by-byte by a PROGMEM step
  * program (see ua_parser_t); no message is ever buffered whole in SRAM.
@@ -30,6 +37,7 @@
 #define UA_SC_BAD_SEQUENCE_NUMBER_INVALID       0x80880000u
 #define UA_SC_BAD_PROTOCOL_VERSION_UNSUPPORTED  0x80BE0000u
 #define UA_SC_BAD_SESSION_ID_INVALID            0x80250000u
+#define UA_SC_BAD_SESSION_NOT_ACTIVATED         0x80270000u
 
 /* Binary encoding NodeIds (Namespace 0, FourByte-encoded) */
 #define UA_NID_OPEN_SECURE_CHANNEL_REQUEST   446u
@@ -69,6 +77,13 @@
 /* Reference types / statuses (Stage 5) */
 #define UA_REF_ORGANIZES   35u
 #define UA_SC_BAD_NODE_ID_UNKNOWN 0x80340000u
+
+/* Stage 9.4: UserName identity & access denied */
+#define UA_SC_BAD_USER_ACCESS_DENIED    0x801F0000u
+#define UA_NID_USER_NAME_IDENTITY_TOKEN 324u
+
+static const char UA_USER_POLICY[] UA_PROGMEM = "username";
+#define UA_USER_POLICY_LEN (sizeof(UA_USER_POLICY) - 1u)
 
 /* Builtin DataType NodeIds live in opcua_server.h (Stage 9). */
 
@@ -436,6 +451,7 @@ static void ua_reset_conn(ua_server_t *srv) {
     srv->session_id = 0u;
     srv->session_token_id = 0u;
     srv->session_active = 0u;
+    srv->session_activated = 0u;
     /* Subscriptions die with the session/channel. */
     ua_subs_clear(srv);
     memset(&srv->parser, 0, sizeof(srv->parser));
@@ -461,6 +477,8 @@ typedef enum {
     UA_OP_WRITE_ARRAY,    /* WriteRequest.nodesToWrite (capture values)      */
     UA_OP_MONI_ARRAY,     /* CreateMonitoredItemsRequest.itemsToCreate       */
     UA_OP_U32_ARRAY,      /* UInt32[] of ids (delete services)               */
+    UA_OP_STR_ARRAY_SKIP, /* String[] skipped (LocaleIds)                    */
+    UA_OP_USER_TOKEN,     /* UserIdentityToken ExtObj (Stage 9.4)            */
     UA_OP_DONE
 } ua_op_t;
 
@@ -596,6 +614,18 @@ static const ua_step_t UA_PROGMEM UA_PROG_DEL_MI[] = {
     {UA_OP_DONE,      0, 0, 0}
 };
 
+/* ActivateSession tail (Stage 9.4, chained only when credentials are
+ * configured). After the UserIdentityToken ExtObj the remaining
+ * UserTokenSignature bytes are drained by UA_RX_SKIP. */
+static const ua_step_t UA_PROGMEM UA_PROG_ACTIVATE[] = {
+    {UA_OP_STR_SKIP,       0, 0, UA_SC_BAD_DECODING_ERROR}, /* ClientSignature.Algorithm */
+    {UA_OP_STR_SKIP,       0, 0, UA_SC_BAD_DECODING_ERROR}, /* ClientSignature.Signature */
+    {UA_OP_LEN_NONPOS,     0, 0, UA_SC_BAD_DECODING_ERROR}, /* ClientSoftwareCertificates[] */
+    {UA_OP_STR_ARRAY_SKIP, 0, 0, UA_SC_BAD_DECODING_ERROR}, /* LocaleIds[] */
+    {UA_OP_USER_TOKEN,     0, 0, UA_SC_BAD_DECODING_ERROR}, /* UserIdentityToken ExtObj */
+    {UA_OP_DONE,           0, 0, 0}
+};
+
 #define UA_PROG_KIND_NONE 0u
 #define UA_PROG_KIND_OPN  1u
 #define UA_PROG_KIND_MSG  2u
@@ -607,6 +637,7 @@ static const ua_step_t UA_PROGMEM UA_PROG_DEL_MI[] = {
 #define UA_PROG_KIND_CREATE_MI  8u
 #define UA_PROG_KIND_DEL_SUBS   9u
 #define UA_PROG_KIND_DEL_MI     10u
+#define UA_PROG_KIND_ACTIVATE   11u
 
 static const ua_step_t *ua_prog_get(uint8_t kind) {
     if (kind == UA_PROG_KIND_MSG) {
@@ -635,6 +666,9 @@ static const ua_step_t *ua_prog_get(uint8_t kind) {
     }
     if (kind == UA_PROG_KIND_DEL_MI) {
         return UA_PROG_DEL_MI;
+    }
+    if (kind == UA_PROG_KIND_ACTIVATE) {
+        return UA_PROG_ACTIVATE;
     }
     return UA_PROG_OPN;
 }
@@ -773,6 +807,9 @@ static bool ua_nid_feed(ua_server_t *srv, uint8_t b, uint8_t capture) {
                     p->tgt.mi.mi_nid[p->tgt.mi.mi_idx] =
                         (id > 0xFFFEu) ? 0xFFFFu : (uint16_t)id;
                 }
+            } else if (capture == 6u) {
+                /* UserIdentityToken TypeId (Stage 9.4). */
+                p->tgt.auth.tok_id = id;
             } else {
                 p->slots[p->cur_dest] = id;
             }
@@ -993,6 +1030,13 @@ static void ua_read_elem_advance(ua_server_t *srv) {
     } else {
         ua_step_next(srv);
     }
+}
+
+/* Finish the UserIdentityToken compare (Stage 9.4): publish the result
+ * into the auth view, then close the step program. */
+static void ua_auth_finish(ua_server_t *srv, ua_parser_t *p) {
+    p->tgt.auth.auth_ok = (p->tgt.auth.auth_fail == 0u) ? 1u : 0u;
+    ua_step_next(srv);
 }
 
 /* Feed one body byte through the active parser step. */
@@ -1636,6 +1680,205 @@ static void ua_parse_byte(ua_server_t *srv, uint8_t b) {
             return;
         }
 
+    case UA_OP_STR_ARRAY_SKIP:
+        switch (p->phase) {
+        case 0: /* array length */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                const int32_t n = (int32_t)ua_le32(p->tmp);
+                if (n < -1) {
+                    ua_parse_fail(srv, UA_SC_BAD_DECODING_ERROR);
+                    return;
+                }
+                if (n <= 0) {
+                    ua_step_next(srv);
+                    return;
+                }
+                p->tgt.auth.str_left = (n > 255) ? 255u : (uint8_t)n;
+                p->phase = 1u;
+                p->tmp_pos = 0u;
+            }
+            return;
+        case 1: /* string length */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                const int32_t n = (int32_t)ua_le32(p->tmp);
+                p->tmp_pos = 0u;
+                if (n > 0) {
+                    p->skip_left = (uint32_t)n;
+                    p->phase = 2u;
+                } else {
+                    /* null / empty string */
+                    p->tgt.auth.str_left--;
+                    if (p->tgt.auth.str_left == 0u) {
+                        ua_step_next(srv);
+                    }
+                }
+            }
+            return;
+        default: /* 2: string bytes */
+            p->skip_left--;
+            if (p->skip_left == 0u) {
+                p->tgt.auth.str_left--;
+                if (p->tgt.auth.str_left == 0u) {
+                    ua_step_next(srv);
+                } else {
+                    p->phase = 1u;
+                }
+            }
+            return;
+        }
+
+    case UA_OP_USER_TOKEN:
+        switch (p->phase) {
+        case 0: /* ExtObj TypeId NodeId (capture) */
+            if (ua_nid_feed(srv, b, 6u)) {
+                p->nid_stage = 0u;
+                p->nid_got = 0u;
+                /* Only the NS0 UserNameIdentityToken (i=324) is accepted;
+                 * a foreign namespace must not alias onto it. */
+                if ((p->cap_ns != 0u) ||
+                    (p->tgt.auth.tok_id !=
+                     UA_NID_USER_NAME_IDENTITY_TOKEN)) {
+                    p->tgt.auth.auth_fail = 1u;
+                }
+                p->phase = 1u;
+            }
+            return;
+        case 1: /* encoding byte */
+            p->tgt.auth.body_left = 0u;
+            p->tmp_pos = 0u;
+            if (b == 0x01u) {
+                p->phase = 2u;
+            } else {
+                /* 0x00 = no body (no credentials) or unsupported */
+                p->tgt.auth.auth_fail = 1u;
+                ua_auth_finish(srv, p);
+            }
+            return;
+        case 2: /* ExtObj body length */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                p->tgt.auth.body_left = ua_le32(p->tmp);
+                p->tmp_pos = 0u;
+                if (p->tgt.auth.body_left == 0u) {
+                    /* A UserName token with no body carries no
+                     * credentials: never let an empty token pass. */
+                    p->tgt.auth.auth_fail = 1u;
+                    ua_auth_finish(srv, p);
+                } else if (p->tgt.auth.tok_id !=
+                           UA_NID_USER_NAME_IDENTITY_TOKEN) {
+                    p->phase = 11u;              /* drain foreign token */
+                } else {
+                    p->phase = 3u;               /* PolicyId length */
+                }
+            }
+            return;
+        case 3: /* PolicyId String: length */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                const int32_t n = (int32_t)ua_le32(p->tmp);
+                p->tmp_pos = 0u;
+                if (n > 0) {
+                    p->skip_left = (uint32_t)n;
+                    p->phase = 4u;
+                } else {
+                    p->phase = 5u;               /* UserName length */
+                }
+            }
+            return;
+        case 4: /* PolicyId bytes */
+            p->skip_left--;
+            if (p->skip_left == 0u) {
+                p->phase = 5u;
+            }
+            return;
+        case 5: /* UserName String: length accumulate + check */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                const int32_t n = (int32_t)ua_le32(p->tmp);
+                const uint16_t want = (srv->auth_user != 0)
+                    ? (uint16_t)strlen(srv->auth_user) : 0u;
+                p->tmp_pos = 0u;
+                p->tgt.auth.user_len = (n < 0) ? 0u : (uint16_t)n;
+                if ((srv->auth_user == 0) ||
+                    (p->tgt.auth.user_len != want)) {
+                    p->tgt.auth.auth_fail = 1u;
+                }
+                p->tgt.auth.cmp_pos = 0u;
+                p->phase = (p->tgt.auth.user_len > 0u) ? 6u : 7u;
+            }
+            return;
+        case 6: /* UserName bytes, compared against auth_user */
+            /* A length mismatch has already failed the token; skip the
+             * byte compare so cmp_pos can never run past the C string. */
+            if (p->tgt.auth.auth_fail == 0u) {
+                if (b != (uint8_t)srv->auth_user[p->tgt.auth.cmp_pos]) {
+                    p->tgt.auth.auth_fail = 1u;
+                }
+            }
+            p->tgt.auth.cmp_pos++;
+            if (p->tgt.auth.cmp_pos == p->tgt.auth.user_len) {
+                p->phase = 7u;                   /* Password length */
+            }
+            return;
+        case 7: /* Password ByteString: length accumulate + check */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                const int32_t n = (int32_t)ua_le32(p->tmp);
+                /* Part 4: an absent sketch password counts as "". */
+                const uint16_t want = (srv->auth_pass != 0)
+                    ? (uint16_t)strlen(srv->auth_pass) : 0u;
+                p->tmp_pos = 0u;
+                p->tgt.auth.pass_len = (n < 0) ? 0u : (uint16_t)n;
+                if (p->tgt.auth.pass_len != want) {
+                    p->tgt.auth.auth_fail = 1u;
+                }
+                p->tgt.auth.cmp_pos = 0u;
+                p->phase = (p->tgt.auth.pass_len > 0u) ? 8u : 9u;
+            }
+            return;
+        case 8: /* Password bytes, compared against auth_pass */
+            if (p->tgt.auth.auth_fail == 0u) {
+                if (b != (uint8_t)srv->auth_pass[p->tgt.auth.cmp_pos]) {
+                    p->tgt.auth.auth_fail = 1u;
+                }
+            }
+            p->tgt.auth.cmp_pos++;
+            if (p->tgt.auth.cmp_pos == p->tgt.auth.pass_len) {
+                p->phase = 9u;                   /* EncryptionAlgorithm */
+            }
+            return;
+        case 9: /* EncryptionAlgorithm String: length */
+            p->tmp[p->tmp_pos++] = b;
+            if (p->tmp_pos == 4u) {
+                const int32_t n = (int32_t)ua_le32(p->tmp);
+                p->tmp_pos = 0u;
+                if (n > 0) {
+                    p->skip_left = (uint32_t)n;
+                    p->phase = 10u;
+                } else {
+                    ua_auth_finish(srv, p);
+                }
+            }
+            return;
+        case 10: /* EncryptionAlgorithm bytes */
+            p->skip_left--;
+            if (p->skip_left == 0u) {
+                ua_auth_finish(srv, p);
+            }
+            return;
+        case 11: /* drain foreign-token body bytes */
+            p->tgt.auth.body_left--;
+            if (p->tgt.auth.body_left == 0u) {
+                ua_auth_finish(srv, p);
+            }
+            return;
+        default:
+            ua_auth_finish(srv, p);
+            return;
+        }
+
     case UA_OP_DONE:
     default:
         return;
@@ -1817,8 +2060,11 @@ static bool ua_tx_put_endpoint_desc(ua_server_t *srv) {
            ua_tx_put_le32(srv, 1u) &&      /* SecurityMode: None */
            ua_tx_put_pgm_str(srv, UA_POLICY_NONE, UA_POLICY_NONE_LEN) &&
            ua_tx_put_le32(srv, 1u) &&      /* UserIdentityTokens: 1 entry */
-           ua_tx_put_pgm_str(srv, UA_ANON_POLICY, UA_ANON_POLICY_LEN) &&
-           ua_tx_put_le32(srv, 0u) &&      /* TokenType: Anonymous */
+           (srv->auth_user != 0
+               ? (ua_tx_put_pgm_str(srv, UA_USER_POLICY, UA_USER_POLICY_LEN) &&
+                  ua_tx_put_le32(srv, 1u))  /* TokenType: UserName */
+               : (ua_tx_put_pgm_str(srv, UA_ANON_POLICY, UA_ANON_POLICY_LEN) &&
+                  ua_tx_put_le32(srv, 0u))) && /* TokenType: Anonymous */
            ua_tx_put_le32(srv, 0xFFFFFFFFu) && /* IssuedTokenType: null */
            ua_tx_put_le32(srv, 0xFFFFFFFFu) && /* IssuerEndpointUrl: null */
            ua_tx_put_pgm_str(srv, UA_POLICY_NONE, UA_POLICY_NONE_LEN) &&
@@ -2714,9 +2960,28 @@ static void ua_sub_tick(ua_server_t *srv, uint32_t now) {
     }
 }
 
+/* Stage 9.4: with credentials configured, every service except discovery
+ * and the session lifecycle requires a successfully activated session.
+ * Publish is not chained, so it is identified by its service NodeId. */
+static bool ua_service_requires_activation(uint8_t prog_kind,
+                                           uint32_t service) {
+    if (prog_kind == UA_PROG_KIND_MSG) {
+        return service == UA_NID_PUBLISH_REQUEST;
+    }
+    /* Chained tails: Browse/Read/Write/subscriptions. The ActivateSession
+     * tail must still run so it can evaluate the identity token. */
+    return prog_kind != UA_PROG_KIND_ACTIVATE;
+}
+
 static void ua_msg_respond(ua_server_t *srv, uint8_t prog_kind) {
     const ua_parser_t *p = &srv->parser;
     bool ok;
+
+    if ((srv->auth_user != 0) && (srv->session_activated == 0u) &&
+        ua_service_requires_activation(prog_kind, p->slots[2])) {
+        ua_send_service_fault(srv, UA_SC_BAD_SESSION_NOT_ACTIVATED);
+        return;
+    }
 
     /* PublishRequest: asynchronous. Queue the (RequestId, RequestHandle)
      * pair; the response is produced later by ua_sub_tick(). The
@@ -2797,6 +3062,16 @@ static void ua_msg_respond(ua_server_t *srv, uint8_t prog_kind) {
         ok = ua_put_delete_subs_body(srv);
     } else if (prog_kind == UA_PROG_KIND_DEL_MI) {
         ok = ua_put_delete_mi_body(srv);
+    } else if (prog_kind == UA_PROG_KIND_ACTIVATE) {
+        srv->session_activated = 0u;
+        if (srv->session_active == 0u) {
+            ok = ua_put_service_fault_body(srv, UA_SC_BAD_SESSION_ID_INVALID);
+        } else if (p->tgt.auth.auth_ok == 0u) {
+            ok = ua_put_service_fault_body(srv, UA_SC_BAD_USER_ACCESS_DENIED);
+        } else {
+            srv->session_activated = 1u;
+            ok = ua_put_activate_session_body(srv);
+        }
     } else {
         const uint32_t service = p->slots[2];
         if (service == UA_NID_GET_ENDPOINTS_REQUEST) {
@@ -2809,9 +3084,11 @@ static void ua_msg_respond(ua_server_t *srv, uint8_t prog_kind) {
             s_session_token_counter++;
             srv->session_token_id = s_session_token_counter;
             srv->session_active = 1u;
+            srv->session_activated = 0u;
             ok = ua_put_create_session_body(srv);
         } else if (service == UA_NID_ACTIVATE_SESSION_REQUEST) {
             if (srv->session_active != 0u) {
+                srv->session_activated = 1u;
                 ok = ua_put_activate_session_body(srv);
             } else {
                 ok = ua_put_service_fault_body(srv,
@@ -2820,6 +3097,7 @@ static void ua_msg_respond(ua_server_t *srv, uint8_t prog_kind) {
         } else if (service == UA_NID_CLOSE_SESSION_REQUEST) {
             if (srv->session_active != 0u) {
                 srv->session_active = 0u;
+                srv->session_activated = 0u;
                 ua_subs_clear(srv);   /* subscriptions die with the session */
                 ok = ua_put_close_session_body(srv);
             } else {
@@ -3047,6 +3325,16 @@ static void ua_rx_input(ua_server_t *srv, const uint8_t *data, size_t len,
                             continue;
                         }
                     }
+                    /* Stage 9.4: parse the identity token only when
+                     * credentials are configured — anonymous mode keeps
+                     * the existing fast drain. Chained even for an empty
+                     * parameter section so it cannot bypass the check:
+                     * the missing fields then fail as BadDecodingError. */
+                    if (service == UA_NID_ACTIVATE_SESSION_REQUEST &&
+                        srv->auth_user != 0) {
+                        ua_parser_chain(srv, UA_PROG_KIND_ACTIVATE);
+                        continue;
+                    }
                 }
 
                 if (srv->parser.prog_kind == UA_PROG_KIND_OPN) {
@@ -3261,6 +3549,15 @@ void ua_server_set_monitored_item_storage(ua_server_t *srv,
         srv->mon_items = srv->default_mon_items;
         srv->mon_item_cap = UA_DEFAULT_MON_ITEMS;
     }
+}
+
+/* Stage 9.4: require username/password on ActivateSession.
+ * NULL username (the default) keeps anonymous-only mode. */
+void ua_server_set_credentials(ua_server_t *srv,
+                               const char *username,
+                               const char *password) {
+    srv->auth_user = username;
+    srv->auth_pass = password;
 }
 
 /* ---- Stage 9.2: timeout, keep-alive & error diagnostics ------------ */

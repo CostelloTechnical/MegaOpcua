@@ -17,9 +17,10 @@
  * (DataChangeNotifications + keep-alives), DeleteMonitoredItems and
  * DeleteSubscriptions.
  *
- * Footprint: sizeof(OpcUaServer) is ~2.2 KB of static state (TX buffer
- * 1024 B + RX scratch 256 B + parser union + subscription tables +
- * live values). Declare it globally — never on the stack.
+ * Footprint: sizeof(OpcUaServer) is ~2.45 KB of static state (TX buffer
+ * 1024 B + RX scratch 256 B + parser union, dominated by the 128-entry
+ * Read-target view, + subscription tables + live values). Declare it
+ * globally — never on the stack.
  */
 #ifndef MEGA_OPCUA_H
 #define MEGA_OPCUA_H
@@ -104,8 +105,8 @@ private:
 /*
  * The OPC UA server.
  *
- * Single client, SecurityPolicy#None, anonymous sessions. Call poll()
- * from loop() as often as possible. Services served:
+ * Single client, SecurityPolicy#None, anonymous or username/password
+ * sessions. Call poll() from loop() as often as possible. Services served:
  *   GetEndpoints, FindServers, CreateSession, ActivateSession,
  *   CloseSession, Browse, Read, Write, CreateSubscription,
  *   ModifySubscription, CreateMonitoredItems, Publish,
@@ -244,6 +245,11 @@ public:
     void setMonitoredItemStorage(ua_mon_item_t (&items)[N]) {
         static_assert(N <= 255u, "Monitored item storage exceeds uint8_t capacity");
         ua_server_set_monitored_item_storage(&_srv, items, (uint8_t)N);
+    }
+
+    /* Require username/password on ActivateSession; NULL = anonymous only. */
+    void setCredentials(const char *username, const char *password) {
+        ua_server_set_credentials(&_srv, username, password);
     }
 
     /* Callback fired immediately after a valid client Write. */
