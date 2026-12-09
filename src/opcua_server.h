@@ -81,16 +81,23 @@ typedef struct __attribute__((packed)) {
 /* Subscription limits (Stage 8). 2 subscriptions: UaExpert opens one for
  * AddressSpaceModel (ModelChangeEvents) plus one for the DA view. */
 #define UA_MAX_SUBSCRIPTIONS 2u
-#define UA_MAX_MON_ITEMS     8u
+#ifndef UA_MAX_MON_ITEMS
+#define UA_MAX_MON_ITEMS     34u   /* e.g. all Controllino MAXI I/O points */
+#endif
+/* Monitored-item slots built into ua_server_t (the sketch can override
+ * with a larger array via ua_server_set_monitored_item_storage()). */
+#define UA_DEFAULT_MON_ITEMS 8u
 #define UA_PUB_QUEUE_SIZE    4u
 #define UA_SUB_PUB_INTERVAL_MS  500u   /* revised publishing interval   */
 #define UA_SUB_KEEPALIVE_COUNT  10u    /* revised max keep-alive count  */
 #define UA_SUB_LIFETIME_COUNT   240u   /* revised lifetime count        */
 
-/* Read targets get their own (larger) cap: UaExpert's TypeCache batches
- * ~9-10 attributes per variable — 48 covers a 5-variable batch with
- * headroom while each entry stays at 4 bytes (192 B total). */
-#define UA_READ_MAX_TARGETS  48u
+/* Read targets get their own (larger) cap: UaExpert batches metadata
+ * (DataType, ValueRank, AccessLevel, ...) for a whole dragged folder —
+ * ~9-10 attributes per variable, so 128 covers a 12-variable folder
+ * (~120 ReadValueIds) in one ReadRequest. The rd view (515 B) stays
+ * the largest union member; +240 B of SRAM vs the 68-entry cap. */
+#define UA_READ_MAX_TARGETS  128u
 
 typedef enum {
    UA_CONN_IDLE = 0,
@@ -166,14 +173,16 @@ typedef struct {
            uint8_t  write_type[UA_BROWSE_MAX_TARGETS];
            uint32_t write_raw[UA_BROWSE_MAX_TARGETS];
        } wr;
-       /* CreateMonitoredItems targets (Stage 8) */
+       /* CreateMonitoredItems targets (Stage 8). Entries are narrowed
+        * like the Read view: nid -> uint16 (0xFFFF sentinel when
+        * > 0xFFFE), attr -> uint8 (0xFF sentinel when 0 or > 0xFE). */
        struct {
            uint8_t  mi_count;
            uint8_t  mi_left;
            uint8_t  mi_idx;
            uint8_t  mi_ns[UA_MAX_MON_ITEMS];
-           uint32_t mi_nid[UA_MAX_MON_ITEMS];
-           uint32_t mi_attr[UA_MAX_MON_ITEMS];
+           uint16_t mi_nid[UA_MAX_MON_ITEMS];
+           uint8_t  mi_attr[UA_MAX_MON_ITEMS];
            uint32_t mi_chandle[UA_MAX_MON_ITEMS];
        } mi;
        /* UInt32 id array (DeleteSubscriptions / DeleteMonitoredItems) */
@@ -287,7 +296,12 @@ typedef struct {
 
    /* Subscription state (Stage 8) */
    ua_sub_t      subs[UA_MAX_SUBSCRIPTIONS];
-   ua_mon_item_t mon_items[UA_MAX_MON_ITEMS];
+   /* Monitored-item storage (Stage 9.3): points at the built-in
+    * 8-slot fallback or a sketch-supplied array (see
+    * ua_server_set_monitored_item_storage()). */
+   ua_mon_item_t  default_mon_items[UA_DEFAULT_MON_ITEMS];
+   ua_mon_item_t *mon_items;
+   uint8_t        mon_item_cap;
    ua_pub_req_t  pub_q[UA_PUB_QUEUE_SIZE];
    uint8_t  pub_head;
    uint8_t  pub_tail;
@@ -320,6 +334,12 @@ void ua_server_set_variable_storage(ua_server_t *srv,
                                     uint32_t *values,
                                     uint8_t *quality,
                                     uint8_t count);
+
+/* Stage 9.3: attach sketch-owned monitored-item storage. A NULL array
+ * or zero capacity restores the built-in 8-slot fallback. */
+void ua_server_set_monitored_item_storage(ua_server_t *srv,
+                                          ua_mon_item_t *items,
+                                          uint8_t capacity);
 
 /* Callback fired immediately after a valid client Write. */
 void ua_server_set_write_cb(ua_server_t *srv, ua_write_cb_t cb, void *ctx);

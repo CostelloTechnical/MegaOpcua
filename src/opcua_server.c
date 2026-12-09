@@ -410,7 +410,7 @@ static uint32_t s_mi_counter = 0u;    /* MonitoredItemId (Stage 8)   */
  * request (connection loss / CloseSession). */
 static void ua_subs_clear(ua_server_t *srv) {
     memset(srv->subs, 0, sizeof(srv->subs));
-    memset(srv->mon_items, 0, sizeof(srv->mon_items));
+    memset(srv->mon_items, 0, sizeof(srv->mon_items[0]) * srv->mon_item_cap);
     memset(srv->pub_q, 0, sizeof(srv->pub_q));
     srv->pub_head = 0u;
     srv->pub_tail = 0u;
@@ -591,8 +591,8 @@ static const ua_step_t UA_PROGMEM UA_PROG_DEL_SUBS[] = {
 /* DeleteMonitoredItems tail: SubscriptionId + MonitoredItemIds[] —
  * Part 4 has NO TimestampsToReturn field in this request. */
 static const ua_step_t UA_PROGMEM UA_PROG_DEL_MI[] = {
-    {UA_OP_U32,       4, 0, 0},                    /* SubscriptionId */
-    {UA_OP_U32_ARRAY, 0, 8, UA_SC_BAD_DECODING_ERROR}, /* MonitoredItemIds[] */
+    {UA_OP_U32,       4, 0, 0},                                 /* SubscriptionId */
+    {UA_OP_U32_ARRAY, 0, UA_MAX_MON_ITEMS, UA_SC_BAD_DECODING_ERROR}, /* MonitoredItemIds[] */
     {UA_OP_DONE,      0, 0, 0}
 };
 
@@ -766,10 +766,12 @@ static bool ua_nid_feed(ua_server_t *srv, uint8_t b, uint8_t capture) {
                     p->tgt.wr.write_id[p->tgt.wr.write_idx] = id;
                 }
             } else if (capture == 5u) {
-                /* MonitoredItem target (capped). */
+                /* MonitoredItem target (capped; id narrowed to 16 bits —
+                 * anything larger is unknown to this address space). */
                 if (p->tgt.mi.mi_idx < UA_MAX_MON_ITEMS) {
                     p->tgt.mi.mi_ns[p->tgt.mi.mi_idx] = ns;
-                    p->tgt.mi.mi_nid[p->tgt.mi.mi_idx] = id;
+                    p->tgt.mi.mi_nid[p->tgt.mi.mi_idx] =
+                        (id > 0xFFFEu) ? 0xFFFFu : (uint16_t)id;
                 }
             } else {
                 p->slots[p->cur_dest] = id;
@@ -1478,7 +1480,12 @@ static void ua_parse_byte(ua_server_t *srv, uint8_t b) {
             p->tmp[p->tmp_pos++] = b;
             if (p->tmp_pos == 4u) {
                 if (p->tgt.mi.mi_idx < UA_MAX_MON_ITEMS) {
-                    p->tgt.mi.mi_attr[p->tgt.mi.mi_idx] = ua_le32(p->tmp);
+                    /* narrowed to 8 bits: AttributeIds are 1..27; out-of-
+                     * range values become the invalid sentinel 0xFF */
+                    const uint32_t attr = ua_le32(p->tmp);
+                    p->tgt.mi.mi_attr[p->tgt.mi.mi_idx] =
+                        (attr == 0u || attr > 0xFEu) ? 0xFFu
+                                                     : (uint8_t)attr;
                 }
                 p->phase = 3u;
                 p->tmp_pos = 0u;
@@ -2412,7 +2419,7 @@ static bool ua_put_create_mi_body(ua_server_t *srv) {
                 continue;
             }
             int slot = -1;
-            for (uint8_t j = 0; j < UA_MAX_MON_ITEMS; j++) {
+            for (uint8_t j = 0; j < srv->mon_item_cap; j++) {
                 if (srv->mon_items[j].active == 0u) {
                     slot = (int)j;
                     break;
@@ -2461,26 +2468,21 @@ static bool ua_put_delete_subs_body(ua_server_t *srv) {
             if (sub < 0) {
                 status = UA_SC_BAD_SUBSCRIPTION_ID_INVALID;
             } else {
-                uint8_t nactive = 0u;
                 srv->subs[sub].active = 0u;
                 srv->subs[sub].enabled = 0u;
-                for (uint8_t j = 0; j < UA_MAX_MON_ITEMS; j++) {
+                for (uint8_t j = 0; j < srv->mon_item_cap; j++) {
                     ua_mon_item_t *mi = &srv->mon_items[j];
                     if (mi->active != 0u && mi->sub_idx == (uint8_t)sub) {
                         mi->active = 0u;
                     }
                 }
-                for (uint8_t j = 0; j < UA_MAX_SUBSCRIPTIONS; j++) {
-                    if (srv->subs[j].active != 0u) {
-                        nactive++;
-                    }
-                }
-                if (nactive == 0u) {
-                    /* no subscription left to ever answer the queued
-                     * publish requests */
-                    srv->pub_head = srv->pub_tail;
-                    srv->pub_count = 0u;
-                }
+                /* Queued PublishRequests stay in pub_q: UaExpert keeps
+                 * them in flight when it deletes a subscription, and
+                 * silently dropping them stalls the client in
+                 * BadWaitingForInitialData after the next subscription
+                 * is created. ua_sub_tick() serves them from the new
+                 * subscription; CloseSession/disconnect still clear the
+                 * queue via ua_subs_clear(). */
                 status = 0u;
             }
         }
@@ -2504,7 +2506,7 @@ static bool ua_put_delete_mi_body(ua_server_t *srv) {
         if (sub < 0) {
             status = UA_SC_BAD_SUBSCRIPTION_ID_INVALID;
         } else if (i < UA_MAX_MON_ITEMS) {
-            for (uint8_t j = 0; j < UA_MAX_MON_ITEMS; j++) {
+            for (uint8_t j = 0; j < srv->mon_item_cap; j++) {
                 ua_mon_item_t *mi = &srv->mon_items[j];
                 if (mi->active != 0u && mi->sub_idx == (uint8_t)sub &&
                     mi->mi_id == p->tgt.ds.ds_ids[i]) {
@@ -2523,20 +2525,38 @@ static bool ua_put_delete_mi_body(ua_server_t *srv) {
 
 /* One PublishResponse. keepalive != 0 sends an empty NotificationMessage
  * with SequenceNumber = seq_num + 1 (per Part 4, the next sequence
- * number, without consuming it). */
+ * number, without consuming it).
+ *
+ * Stage 9.4: items are packed until the TX-buffer budget is exhausted;
+ * items that do not fit stay "changed" (initial_sent/last_raw are only
+ * updated for emitted items) and MoreNotifications is set true, so the
+ * next queued PublishRequest carries the remainder. */
+#define UA_PUBLISH_ITEM_MAX 14u  /* handle(4) + mask(1) + variant(<=5) + status(4) */
 static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
                                     uint32_t req_id, uint32_t req_handle,
                                     uint8_t keepalive) {
     ua_sub_t *sub = &srv->subs[sub_idx];
     uint16_t body_len_pos = 0u;
+    uint16_t more_pos = 0u;
     uint8_t changed = 0u;
+    uint8_t more = 0u;
+    /* Items packed per response are capped by the TX budget: everything
+     * after the MonitoredItems array (trailing arrays + headers) needs
+     * ~40 B, and each packed item costs at most UA_PUBLISH_ITEM_MAX. */
+    const uint16_t item_budget =
+        (srv->mon_item_cap > 0u &&
+         (uint16_t)srv->mon_item_cap * UA_PUBLISH_ITEM_MAX >
+             (uint16_t)(UA_TX_BUFFER_SIZE - 128u))
+            ? (uint8_t)((UA_TX_BUFFER_SIZE - 128u) / UA_PUBLISH_ITEM_MAX)
+            : srv->mon_item_cap;
 
     if (!ua_tx_pub_prologue(srv, req_id) ||
         !ua_tx_put_nid(srv, UA_NID_PUBLISH_RESPONSE) ||
         !ua_tx_put_response_header(srv, req_handle, 0u) ||
         !ua_tx_put_le32(srv, sub->sub_id) ||
         !ua_tx_put_le32(srv, 0u) ||            /* AvailableSequenceNumbers */
-        !ua_tx_put(srv, 0x00u) ||              /* MoreNotifications: false */
+        (more_pos = srv->tx_len,              /* MoreNotifications: back-patched */
+         !ua_tx_put(srv, 0x00u)) ||
         !ua_tx_put_le32(srv, keepalive ? (sub->seq_num + 1u) : sub->seq_num) ||
         !ua_tx_put_le32(srv, 0u) ||            /* PublishTime: null */
         !ua_tx_put_le32(srv, 0u) ||
@@ -2545,8 +2565,9 @@ static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
     }
 
     if (keepalive == 0u) {
-        /* Count the changed items (also the MonitoredItems array length). */
-        for (uint8_t j = 0; j < UA_MAX_MON_ITEMS; j++) {
+        /* Count the changed items; cap the packed count by the TX budget
+         * and flag MoreNotifications when items remain. */
+        for (uint8_t j = 0; j < srv->mon_item_cap; j++) {
             const ua_mon_item_t *mi = &srv->mon_items[j];
             if (mi->active == 0u || mi->sub_idx != sub_idx) {
                 continue;
@@ -2555,9 +2576,14 @@ static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
             if (mi->initial_sent == 0u ||
                 srv->var_values[n.vidx] != mi->last_raw ||
                 srv->var_quality[n.vidx] != mi->last_qual) {
+                if (changed >= item_budget) {
+                    more = 1u;
+                    break;
+                }
                 changed++;
             }
         }
+        srv->tx_buf[more_pos] = more;   /* back-patch MoreNotifications */
         /* ExtensionObject: DataChangeNotification (811), ByteString body */
         if (!ua_tx_put(srv, 0x01u) || !ua_tx_put(srv, 0x00u) ||
             !ua_tx_put(srv,
@@ -2574,7 +2600,7 @@ static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
         if (!ua_tx_put_le32(srv, changed)) {   /* MonitoredItems[] */
             return false;
         }
-        for (uint8_t j = 0; j < UA_MAX_MON_ITEMS; j++) {
+        for (uint8_t j = 0; j < srv->mon_item_cap; j++) {
             ua_mon_item_t *mi = &srv->mon_items[j];
             if (mi->active == 0u || mi->sub_idx != sub_idx) {
                 continue;
@@ -2602,9 +2628,14 @@ static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
                     return false;
                 }
             }
+            /* Mark only emitted items as sent — the remainder stays
+             * "changed" and is delivered with the next PublishResponse. */
             mi->last_raw = cur;
             mi->last_qual = cur_q;
             mi->initial_sent = 1u;
+            if (--changed == 0u) {
+                break;   /* budget exhausted: leave the rest for next time */
+            }
         }
         if (!ua_tx_put_le32(srv, 0u)) {        /* DiagnosticInfos: empty */
             return false;
@@ -2641,7 +2672,7 @@ static void ua_sub_tick(ua_server_t *srv, uint32_t now) {
         }
         sub->last_pub_ms = now;   /* interval consumed */
 
-        for (uint8_t j = 0; j < UA_MAX_MON_ITEMS; j++) {
+        for (uint8_t j = 0; j < srv->mon_item_cap; j++) {
             const ua_mon_item_t *mi = &srv->mon_items[j];
             if (mi->active == 0u || mi->sub_idx != i) {
                 continue;
@@ -3110,6 +3141,9 @@ void ua_server_init(ua_server_t *srv) {
     srv->pub_interval_ms = UA_SUB_PUB_INTERVAL_MS;
     srv->idle_timeout_ms = UA_IDLE_TIMEOUT_MS;
     srv->keep_alive_count = UA_SUB_KEEPALIVE_COUNT;
+    memset(srv->default_mon_items, 0, sizeof(srv->default_mon_items));
+    srv->mon_items = srv->default_mon_items;
+    srv->mon_item_cap = UA_DEFAULT_MON_ITEMS;
     ua_reset_conn(srv);
     /* Live-variable storage is sketch-supplied (Stage 9.3):
      * ua_server_set_variable_storage() activates it and seeds defaults. */
@@ -3211,6 +3245,22 @@ void ua_server_set_publish_interval(ua_server_t *srv, uint32_t ms) {
 
 uint32_t ua_server_get_publish_interval(const ua_server_t *srv) {
     return srv->pub_interval_ms;
+}
+
+/* Stage 9.3: attach sketch-owned monitored-item storage. A NULL array
+ * or zero capacity restores the built-in 8-slot fallback. */
+void ua_server_set_monitored_item_storage(ua_server_t *srv,
+                                          ua_mon_item_t *items,
+                                          uint8_t capacity) {
+    if (items != 0 && capacity > 0u) {
+        memset(items, 0, (size_t)capacity * sizeof(ua_mon_item_t));
+        srv->mon_items = items;
+        srv->mon_item_cap = capacity;
+    } else {
+        memset(srv->default_mon_items, 0, sizeof(srv->default_mon_items));
+        srv->mon_items = srv->default_mon_items;
+        srv->mon_item_cap = UA_DEFAULT_MON_ITEMS;
+    }
 }
 
 /* ---- Stage 9.2: timeout, keep-alive & error diagnostics ------------ */

@@ -23,7 +23,7 @@ Protocol coverage (OPC UA Binary, SecurityPolicy#None):
 | Read | 12 attributes incl. Value, DataType, AccessLevel, per-variable quality |
 | Write | Value, with node-class, read-only and type checking; onWrite callback |
 | CreateSubscription / ModifySubscription / DeleteSubscriptions | 2 subscriptions; runtime-configurable interval (default 500 ms) and keep-alive count |
-| CreateMonitoredItems / DeleteMonitoredItems | Value attribute, 8 items per session |
+| CreateMonitoredItems / DeleteMonitoredItems | Value attribute, 34 items per session (default, build-flag configurable) |
 | Publish | Async DataChangeNotifications + keep-alives, 4-deep request queue |
 | Server_NamespaceArray (i=2255) | `String[]` with the NS0 + application URIs |
 | Built-in DataType nodes | i=1, 3, 4, 5, 6, 7, 10, 12 resolve natively (Byte/UInt16/String too) |
@@ -36,6 +36,9 @@ Library features:
   is appended automatically. Per-variable read-only flags.
 - **Dynamic variable storage** (`setVariableStorage`) — sketch-owned
   arrays of any size (3 variables or 50), values + quality codes.
+- **Configurable monitored-item storage** (`setMonitoredItemStorage`) —
+  sketch-owned item table of any size (e.g. 34 for a Controllino MAXI
+  of I/O); the built-in fallback holds 8.
 - **onWrite callback** — react to client writes immediately (relays, PWM).
 - **Per-variable quality** (`setQuality`: Good / Uncertain / Bad /
   SensorFailure) — reported in Read and in Publish notifications.
@@ -111,7 +114,7 @@ Eight ready-to-compile examples under `examples/`:
 | **SensorAndQuality** | Analog sampling with `setPublishInterval(250)` and per-variable `UA_QUAL_BAD_SENSOR_FAILURE` on ADC rail values |
 | **WriteCallbackControl** | `onWrite()` callback driving a relay and a PWM output directly from client writes |
 | **CustomAddressSpace** | `UA_NODE_OBJECT` / `UA_NODE_VAR_RO` / `UA_NODE_VAR_RW` PROGMEM tables, custom identity, read-only sensors + writable outputs |
-| **IndustrialDiagnostics** | AVR watchdog, status LEDs, `lastError()` logging, configurable timeouts/keep-alives, E-stop disconnect |
+| **IndustrialDiagnostics** | AVR watchdog, status LEDs, `lastError()` logging, configurable timeouts/keep-alives, E-stop disconnect, 34-item monitored-item storage |
 | **EepromSetpoints** | Setpoint persistence in EEPROM with a dirty flag (survives power cycles) |
 | **CustomTransport** | `OpcUaTransport` subclass for any Arduino `Client` stream (WiFiClient, etc.) |
 
@@ -142,6 +145,7 @@ and browse `Root → Objects → ArduinoMega`.
 | `void setIdentity(const char *uri, const char *name)` | Custom ApplicationUri / ApplicationName (RAM strings) |
 | `void onWrite(cb, ctx)` | Callback fired immediately after a valid client write |
 | `void setQuality(idx, q)` | Per-variable quality: `UA_QUAL_GOOD`, `UA_QUAL_UNCERTAIN`, `UA_QUAL_BAD`, `UA_QUAL_BAD_SENSOR_FAILURE` |
+| `void setMonitoredItemStorage(items)` | Attach sketch-owned monitored-item storage (auto-sized template overload); NULL/0 restores the built-in 8-slot fallback |
 | `bool isConnected()` / `bool hasSession()` | Connection / session state |
 | `uint8_t activeSubscriptions()` | Number of active subscriptions |
 | `void disconnect()` | Drop the active client (e.g. E-stop) |
@@ -207,6 +211,9 @@ provided by the library and never appear in custom address spaces.
   no timestamps in Read results.
 - Monitored items only on the Value attribute; no Events, no method
   calls, no historical access, no retransmission queue.
+- Monitored-item capacity defaults to 34 (one Controllino MAXI of I/O);
+  raise/lower with `-DUA_MAX_MON_ITEMS=n`, and attach a bigger
+  sketch-owned item table with `setMonitoredItemStorage()`.
 - Values reset to defaults on power cycle (see the EepromSetpoints
   example for persistence).
 

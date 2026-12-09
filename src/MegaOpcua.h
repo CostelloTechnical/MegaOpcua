@@ -17,7 +17,7 @@
  * (DataChangeNotifications + keep-alives), DeleteMonitoredItems and
  * DeleteSubscriptions.
  *
- * Footprint: sizeof(OpcUaServer) is ~1.9 KB of static state (TX buffer
+ * Footprint: sizeof(OpcUaServer) is ~2.2 KB of static state (TX buffer
  * 1024 B + RX scratch 256 B + parser union + subscription tables +
  * live values). Declare it globally — never on the stack.
  */
@@ -231,6 +231,19 @@ public:
     template <uint8_t N>
     void setVariableStorage(uint32_t (&values)[N], uint8_t (&quality)[N]) {
         setVariableStorage(values, quality, N);
+    }
+
+    /* Attach sketch-owned monitored-item storage; NULL/0 restores the
+     * built-in 8-slot fallback. */
+    void setMonitoredItemStorage(ua_mon_item_t *items, uint8_t capacity) {
+        ua_server_set_monitored_item_storage(&_srv, items, capacity);
+    }
+
+    /* Convenience overload: the array length is deduced automatically. */
+    template <size_t N>
+    void setMonitoredItemStorage(ua_mon_item_t (&items)[N]) {
+        static_assert(N <= 255u, "Monitored item storage exceeds uint8_t capacity");
+        ua_server_set_monitored_item_storage(&_srv, items, (uint8_t)N);
     }
 
     /* Callback fired immediately after a valid client Write. */

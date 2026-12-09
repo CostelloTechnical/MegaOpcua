@@ -40,6 +40,11 @@ void setup() {
     opcua.setKeepAliveCount(20);     // Keep-alive every 5 s (20 * 250 ms)
     opcua.setIdleTimeout(60000);     // Reap dead client after 60 s
 
+    // Room for all I/O points of a Controllino MAXI in UaExpert's
+    // Data Access View (the built-in fallback holds 8 items).
+    static ua_mon_item_t monItems[34];
+    opcua.setMonitoredItemStorage(monItems);
+
     Serial.print(F("OPC UA server ready on "));
     Serial.println(Ethernet.localIP());
 

@@ -41,3 +41,5 @@ lastError	KEYWORD2
 clearLastError	KEYWORD2
 setVariableStorage	KEYWORD2
 UA_NODE_NAME_MAX	LITERAL1
+setMonitoredItemStorage	KEYWORD2
+ua_mon_item_t	KEYWORD1
