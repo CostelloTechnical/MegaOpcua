@@ -78,6 +78,28 @@ typedef struct __attribute__((packed)) {
     {(ns), (id), UA_NC_VARIABLE, (name), (parent), (vtype), (vidx), \
      UA_NODE_FLAG_WRITABLE}
 
+/* Implicit NS0 parent sentinels: lets custom address spaces omit the
+ * boilerplate Root (0,84) and Objects (0,85) rows. */
+#define UA_ROOT     0xFDu
+#define UA_OBJECTS  0xFEu
+
+/* Namespace-1 shorthand macros for custom PROGMEM address spaces */
+#define UA_FOLDER(id, name, parent)      UA_NODE_OBJECT(1u, (id), (name), (parent))
+#define UA_BOOL_RO(id, name, p, vidx)    UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_BOOL,   (vidx))
+#define UA_BOOL_RW(id, name, p, vidx)    UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_BOOL,   (vidx))
+#define UA_BYTE_RO(id, name, p, vidx)    UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_BYTE,   (vidx))
+#define UA_BYTE_RW(id, name, p, vidx)    UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_BYTE,   (vidx))
+#define UA_INT16_RO(id, name, p, vidx)   UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_INT16,  (vidx))
+#define UA_INT16_RW(id, name, p, vidx)   UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_INT16,  (vidx))
+#define UA_UINT16_RO(id, name, p, vidx)  UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_UINT16, (vidx))
+#define UA_UINT16_RW(id, name, p, vidx)  UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_UINT16, (vidx))
+#define UA_INT32_RO(id, name, p, vidx)   UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_INT32,  (vidx))
+#define UA_INT32_RW(id, name, p, vidx)   UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_INT32,  (vidx))
+#define UA_UINT32_RO(id, name, p, vidx)  UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_UINT32, (vidx))
+#define UA_UINT32_RW(id, name, p, vidx)  UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_UINT32, (vidx))
+#define UA_FLOAT_RO(id, name, p, vidx)   UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_FLOAT,  (vidx))
+#define UA_FLOAT_RW(id, name, p, vidx)   UA_NODE_VAR_RW(1u, (id), (name), (p), UA_VT_FLOAT,  (vidx))
+
 /* Subscription limits (Stage 8). 2 subscriptions: UaExpert opens one for
  * AddressSpaceModel (ModelChangeEvents) plus one for the DA view. */
 #define UA_MAX_SUBSCRIPTIONS 2u

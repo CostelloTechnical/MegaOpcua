@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] — 2026-12-16
 
 ### Fixed
 - **Empty `UserNameIdentityToken` no longer authenticates** — a token
@@ -76,6 +76,27 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   the next queued `PublishRequest`. The budget accounts for the 4-byte
   StatusCode of non-Good-quality items (14-byte worst case, max 64 items
   per response on the default 1 KB TX buffer).
+- **`OpcUaServerSized<NVars, NMon>`** — C++ class template with built-in
+  variable/quality tables and monitored-item storage sized at compile time
+  (`NMon` defaults to `NVars`), e.g. `OpcUaServerSized<34>` for all
+  Controllino MAXI I/O points; replaces the boilerplate arrays and two
+  `set*Storage()` calls.
+- **Implicit tree roots** — custom address-space tables may omit the
+  boilerplate `Root` (ns=0;i=84) and `Objects` (ns=0;i=85) rows: the
+  `UA_ROOT` / `UA_OBJECTS` parent sentinels resolve onto library-internal
+  meta-table roots, and the two nodes are appended automatically.
+- **NS1 shorthand node macros** — `UA_BOOL_RO/RW`, `UA_BYTE_RO/RW`,
+  `UA_INT16_RO/RW`, `UA_UINT16_RO/RW`, `UA_INT32_RO/RW`, `UA_UINT32_RO/RW`,
+  `UA_FLOAT_RO/RW` and `UA_FOLDER` expand the common node types/AccessLevel
+  in one macro, with automatic NS1 NodeIds.
+- **Zero-default custom variables** — variables in a custom address space
+  now seed from the default value table (zero for unknown vidx) instead of
+  leaving storage uninitialized.
+- **Three Controllino examples** — `ControllinoMaxi` (34 I/O points,
+  `OpcUaServerSized<34>`), `ControllinoMega` (61 I/O points across 7
+  folders) and `ControllinoStateMachine` (Start/Stop commands driving a
+  state machine over relays and digital outputs), all with
+  `setCredentials()` and write-driven output mapping.
 
 ### Changed
 - **Narrowed parser capture arrays** — `tgt.mi` entries use `uint16_t`

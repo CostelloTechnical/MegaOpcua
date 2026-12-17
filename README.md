@@ -2,12 +2,12 @@
 
 An [OPC UA](https://opcfoundation.org/) server for the **Arduino Mega 2560**
 (W5100/W5500 Ethernet shields), written to fit comfortably in the ATmega2560's
-8 KB SRAM: **~33 KB Flash + ~2.4 KB SRAM** for the basic sketch, no dynamic
+8 KB SRAM: **~35 KB Flash + ~2.7 KB SRAM** for the basic sketch, no dynamic
 allocation, no message buffering — every request is parsed byte-by-byte by a
 Flash-resident (PROGMEM) step program.
 
 ```
-Flash:  32,572 B (12% of 256 KB)     SRAM: 2,405 B (29% of 8 KB)
+Flash:  34,924 B (13% of 256 KB)     SRAM: 2,736 B (33% of 8 KB)
         (EthernetBasic example sketch)
 ```
 
@@ -55,7 +55,7 @@ Library features:
   `activeSubscriptions`, `disconnect`), and `lastError()` diagnostics.
 
 Verified against [opcua-asyncio](https://github.com/FreeOpcUa/opcua-asyncio)
-with a **115-test host suite** (AddressSanitizer-clean), including
+with a **116-test host suite** (AddressSanitizer-clean), including
 wire-level regression tests for malformed frames, null/empty arrays,
 `0x02` Numeric NodeIds, DataValue encoding variants and subscription
 notification payloads — plus UaExpert hardware validation on a Mega 2560
@@ -111,7 +111,7 @@ void loop() {
 }
 ```
 
-Eight ready-to-compile examples under `examples/`:
+Eleven ready-to-compile examples under `examples/`:
 
 | Example | What it shows |
 |---|---|
@@ -123,6 +123,9 @@ Eight ready-to-compile examples under `examples/`:
 | **IndustrialDiagnostics** | AVR watchdog, status LEDs, `lastError()` logging, configurable timeouts/keep-alives, E-stop disconnect, 34-item monitored-item storage |
 | **EepromSetpoints** | Setpoint persistence in EEPROM with a dirty flag (survives power cycles) |
 | **CustomTransport** | `OpcUaTransport` subclass for any Arduino `Client` stream (WiFiClient, etc.) |
+| **ControllinoMaxi** | Controllino MAXI (34 I/O points): `OpcUaServerSized<34>`, NS1 shorthand macros, foldered address space, `setCredentials()`, write-driven outputs |
+| **ControllinoMega** | Controllino MEGA (61 I/O points): 7 folders of ≤12 variables each, same API pattern |
+| **ControllinoStateMachine** | Start/Stop commands drive a stepper state machine over all 34 MAXI I/O points: outputs on one per second (R0→R9, D0→D11), off in reverse at 500 ms each |
 
 Connect with UaExpert (or any OPC UA client) to `opc.tcp://<board-ip>:4840`
 and browse `Root → Objects → ArduinoMega`.
@@ -140,6 +143,13 @@ and browse `Root → Objects → ArduinoMega`.
 | `void poll(EthernetServer &server)` | Full single-client lifecycle: polls the active client, resets state on disconnect, accepts the next one |
 | `void poll(EthernetClient &client)` | One poll cycle (framing, services, TX flush) |
 | `void poll(OpcUaTransport &transport)` | Poll against a custom transport |
+
+### `OpcUaServerSized<NVars, NMon = NVars>`
+
+Self-contained subclass with built-in variable/quality tables and
+monitored-item storage sized at compile time — no boilerplate arrays, no
+`set*Storage()` calls (e.g. `OpcUaServerSized<34>` for a Controllino MAXI of
+I/O). Declare globally, never on the stack.
 
 ### Runtime configuration
 
@@ -207,6 +217,14 @@ All node metadata (names, class, types, hierarchy) is Flash-resident
 (PROGMEM); only live values occupy SRAM. The NS0 metadata nodes
 (Organizes, ServerStatus.State, NamespaceArray, built-in DataTypes) are
 provided by the library and never appear in custom address spaces.
+
+**Implicit tree roots:** custom tables may omit the boilerplate `Root`
+(ns=0;i=84) and `Objects` (ns=0;i=85) rows — use the `UA_ROOT` and
+`UA_OBJECTS` parent sentinels instead (see the NS1 shorthand macros in
+`opcua_server.h`). The library appends these two nodes automatically.
+Note: `UA_OBJECTS` resolves to the implicit meta-table Objects folder;
+if your table *explicitly* defines an `(0, 85)` Objects row, children
+parented with `UA_OBJECTS` will not attach to it — mix only one style.
 
 ## Limitations
 

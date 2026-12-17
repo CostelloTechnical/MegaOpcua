@@ -114,11 +114,15 @@ private:
  */
 class OpcUaServer {
 public:
-    /* Initialise the server and bind the endpoint URL string. The string
-     * is referenced, not copied — keep it alive (global buffer or
-     * literal with static storage). */
-    void begin(const char *endpointUrl) {
+    /* Initialise the server. Configuration calls made before begin()
+     * (setCredentials, setIdentity, setAddressSpace, ...) survive. */
+    OpcUaServer() {
         ua_server_init(&_srv);
+    }
+
+    /* Bind the endpoint URL string. The string is referenced, not copied —
+     * keep it alive (global buffer or literal with static storage). */
+    void begin(const char *endpointUrl) {
         ua_server_set_endpoint(&_srv, endpointUrl);
     }
 
@@ -221,6 +225,13 @@ public:
         ua_server_set_address_space(&_srv, nodes, count);
     }
 
+    /* Convenience overload: the array length is deduced automatically. */
+    template <size_t N>
+    void setAddressSpace(const ua_node_t (&nodes)[N]) {
+        static_assert(N <= 240u, "Address space exceeds max node count (240)");
+        ua_server_set_address_space(&_srv, nodes, (uint8_t)N);
+    }
+
     /* Attach sketch-owned live-variable storage (values + quality,
      * indexed by vidx). Zero-initializes both and seeds defaults. */
     void setVariableStorage(uint32_t *values, uint8_t *quality,
@@ -305,6 +316,28 @@ private:
     char _endpointBuf[40];
     EthernetClient _client;
 #endif
+};
+
+/*
+ * Self-contained server with built-in variable & monitored-item storage.
+ * Eliminates the three boilerplate arrays and two set*Storage() calls.
+ * Declare globally — never on the stack.
+ */
+template <uint8_t NVars, uint8_t NMon = NVars>
+class OpcUaServerSized : public OpcUaServer {
+public:
+    static_assert(NVars > 0u, "NVars must be at least 1");
+    static_assert(NMon > 0u,  "NMon must be at least 1");
+
+    OpcUaServerSized() {
+        setVariableStorage(_values, _quality, NVars);
+        setMonitoredItemStorage(_monItems, NMon);
+    }
+
+private:
+    uint32_t      _values[NVars];
+    uint8_t       _quality[NVars];
+    ua_mon_item_t _monItems[NMon];
 };
 
 #endif /* MEGA_OPCUA_H */

@@ -199,7 +199,10 @@ static const char UA_META_NS0_URI[] UA_PROGMEM =
     "http://opcfoundation.org/UA/";
 #define UA_META_NS0_URI_LEN (sizeof(UA_META_NS0_URI) - 1u)
 
-#define UA_META_COUNT 11u
+#define UA_META_COUNT   13u
+#define UA_META_ROOT    11u
+#define UA_META_OBJECTS 12u
+
 static const ua_node_t UA_PROGMEM ua_meta_nodes[UA_META_COUNT] = {
     {0, UA_NID_ORGANIZES, UA_NC_REFERENCE_TYPE, "Organizes", 0xFF,
      UA_VT_NONE, 0, 0},
@@ -215,6 +218,9 @@ static const ua_node_t UA_PROGMEM ua_meta_nodes[UA_META_COUNT] = {
     {0, 7,  UA_NC_DATA_TYPE, "UInt32",  0xFF, UA_VT_NONE, 0, 0},
     {0, 10, UA_NC_DATA_TYPE, "Float",   0xFF, UA_VT_NONE, 0, 0},
     {0, 12, UA_NC_DATA_TYPE, "String",  0xFF, UA_VT_NONE, 0, 0},
+    /* Implicit fallback tree roots (matched only when omitted by user) */
+    {0, 84, UA_NC_OBJECT,    "Root",    0xFF,    UA_VT_NONE, 0, 0},
+    {0, 85, UA_NC_OBJECT,    "Objects", UA_ROOT, UA_VT_NONE, 0, 0},
 };
 
 static ua_node_t ua_node_read(const ua_server_t *srv, uint8_t idx) {
@@ -2434,12 +2440,29 @@ static bool ua_put_write_body(ua_server_t *srv) {
 
 /* ---------------- Browse response builders (Stage 5) ---------------- */
 
+/* True when `child` hangs off table index parent_idx, resolving the
+ * implicit UA_ROOT / UA_OBJECTS sentinels onto the meta-table roots. */
+static bool ua_node_is_child(const ua_server_t *srv,
+                             const ua_node_t *child,
+                             uint8_t parent_idx) {
+    if (child->parent == parent_idx) {
+        return true;
+    }
+    if (child->parent == UA_ROOT) {
+        return parent_idx == (uint8_t)(srv->node_count + UA_META_ROOT);
+    }
+    if (child->parent == UA_OBJECTS) {
+        return parent_idx == (uint8_t)(srv->node_count + UA_META_OBJECTS);
+    }
+    return false;
+}
+
 /* Number of children of table index idx (Organizes hierarchy). */
 static uint8_t ua_node_child_count(const ua_server_t *srv, uint8_t idx) {
     uint8_t cnt = 0u;
     for (uint8_t i = 0; i < srv->node_count + UA_META_COUNT; i++) {
         const ua_node_t n = ua_node_read(srv, i);
-        if (n.parent == idx) {
+        if (ua_node_is_child(srv, &n, idx)) {
             cnt++;
         }
     }
@@ -2506,7 +2529,7 @@ static bool ua_put_browse_body(ua_server_t *srv) {
         }
         for (uint8_t c = 0; c < srv->node_count + UA_META_COUNT; c++) {
             const ua_node_t n = ua_node_read(srv, c);
-            if (n.parent == (uint8_t)node &&
+            if (ua_node_is_child(srv, &n, (uint8_t)node) &&
                 !ua_tx_put_reference(srv, c)) {
                 return false;
             }
@@ -3395,6 +3418,9 @@ static void ua_seed_values(ua_server_t *srv) {
     }
     memset(srv->var_values, 0,
            sizeof(srv->var_values[0]) * srv->var_count);
+    if (srv->nodes != ua_default_nodes) {
+        return;
+    }
     for (uint8_t i = 0; i < srv->node_count; i++) {
         const ua_node_t n = ua_node_read(srv, i);
         /* Non-tree metadata nodes (parent 0xFF) are not live variables:

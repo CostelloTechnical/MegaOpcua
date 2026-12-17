@@ -64,6 +64,6 @@ void loop() {
 
     if (eepromDirty) {
         eepromDirty = false;
-        EEPROM.put(CFG_ADDR, cfg);  // Only writes changed bytes
+        EEPROM.put(CFG_ADDR, cfg);  // Dirty flag throttles writes
     }
 }
