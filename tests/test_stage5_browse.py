@@ -20,7 +20,7 @@ from conftest import (
 # ---------------- asyncua integration tests ----------------
 
 def test_asyncua_browse_root_to_objects(host_server):
-    """Root -> Objects -> ArduinoMega, browse-only (Read is Stage 6)."""
+    """Root -> Objects -> Device, browse-only (Read is Stage 6)."""
     async def run():
         client = Client("opc.tcp://127.0.0.1:4840")
         client.timeout = 3
@@ -100,14 +100,14 @@ def test_raw_browse_root_hierarchy(host_server):
         resp = struct_from_binary(ua.BrowseResponse, body[12:])
         names = [r.BrowseName.Name for r in resp.Results[0].References]
         assert names == ["Objects"]
-        # Objects children include ArduinoMega
+        # Objects children include Device
         s.sendall(msg_service(st["token"], 3, 32, 527,
                               payload=browse_payload(0, 85),
                               channel=st["channel"], handle=2))
         mtype, body, _ = recv_message(s)
         resp = struct_from_binary(ua.BrowseResponse, body[12:])
         names = [r.BrowseName.Name for r in resp.Results[0].References]
-        assert names == ["ArduinoMega"]
+        assert names == ["Device"]
 
 
 def test_raw_browse_unknown_node(host_server):

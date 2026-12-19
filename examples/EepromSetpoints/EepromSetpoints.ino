@@ -6,7 +6,7 @@
 #include <EEPROM.h>
 #include <SPI.h>
 #include <Ethernet.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x06 };
 IPAddress ip(192, 168, 0, 177);
@@ -48,6 +48,11 @@ void setup() {
         cfg.pidGain   = 1.25f;
         EEPROM.put(CFG_ADDR, cfg);
     }
+
+    pinMode(4, OUTPUT);
+    digitalWrite(4, HIGH);   // deselect SD card on Ethernet shield
+    delay(500);              // allow W5100/W5500 power-on reset (UNO R4)
+    Ethernet.init(10);       // explicit CS pin for UNO R4 Minima
 
     Ethernet.begin(mac, ip);
     tcpServer.begin();

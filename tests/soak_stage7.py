@@ -2,7 +2,7 @@
 """Stage 7 hardware soak test.
 
 Runs the acceptance protocol suite + a configurable soak loop against a
-live OPC UA endpoint (Arduino Mega 2560 + W5100/W5500, or ./build/opcua_host
+live OPC UA endpoint (hardware target, or ./build/opcua_host
 for harness validation).
 
 Usage:
@@ -142,7 +142,7 @@ def run_acceptance(cycle=0):
             s.settimeout(ARGS.sock_timeout)
             st = handshake_and_open(s)
 
-            # 1. Browse ArduinoMega (i=1000): expect 5 children, Good status
+            # 1. Browse Device folder (i=1000): expect 5 children, Good status
             browse = b"\x00\x00"                   # View.ViewId: TwoByte NodeId 0
             browse += struct.pack("<q", 0)         # View.Timestamp
             browse += struct.pack("<I", 0)         # View.ViewVersion

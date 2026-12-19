@@ -53,7 +53,7 @@ def test_raw_namespace_array(host_server):
         assert bool(v.is_array) or isinstance(v.Value, list)
         uris = v.Value if isinstance(v.Value, list) else [v.Value]
         assert [str(u) for u in uris] == [
-            "http://opcfoundation.org/UA/", "urn:arduino:mega2560:opcua"]
+            "http://opcfoundation.org/UA/", "urn:microopcua:server"]
         assert resp.Results[1].Value.Value == 1          # ValueRank: 1-D
         assert resp.Results[2].Value.Value == 1          # read-only
         assert resp.Results[3].Value.Value == ua.NodeClass.Variable

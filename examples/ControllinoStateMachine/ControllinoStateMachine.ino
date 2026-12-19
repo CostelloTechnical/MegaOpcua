@@ -19,7 +19,7 @@
  * writes are ignored outside RUNNING); analog inputs and interrupt
  * inputs are read-only samples.
  *
- * Uses OpcUaServerSized<34> (built-in variable & monitored-item
+ * Uses OpcUaServerSized<38> (built-in variable & monitored-item
  * storage), implicit UA_OBJECTS roots, NS1 shorthand macros and
  * setCredentials(). Comment out setCredentials(...) to run in
  * anonymous mode.
@@ -30,7 +30,7 @@
 #include <SPI.h>
 #include <Ethernet.h>
 #include <Controllino.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 // ── Network & Server ─────────────────────────────────────────────────────────
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };

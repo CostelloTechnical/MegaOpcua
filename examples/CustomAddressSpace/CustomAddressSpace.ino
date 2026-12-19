@@ -6,7 +6,7 @@
  */
 #include <SPI.h>
 #include <Ethernet.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x04 };
 IPAddress ip(192, 168, 0, 177);
@@ -44,6 +44,11 @@ static void onPumpWrite(uint8_t vidx, uint32_t raw, void * /*ctx*/) {
 void setup() {
     pinMode(LED_BUILTIN, OUTPUT);
     pinMode(5, OUTPUT);
+
+    pinMode(4, OUTPUT);
+    digitalWrite(4, HIGH);   // deselect SD card on Ethernet shield
+    delay(500);              // allow W5100/W5500 power-on reset (UNO R4)
+    Ethernet.init(10);       // explicit CS pin for UNO R4 Minima
 
     Ethernet.begin(mac, ip);
     tcpServer.begin();

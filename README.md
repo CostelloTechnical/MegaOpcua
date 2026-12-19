@@ -1,14 +1,15 @@
-# MegaOpcua
+# MicroOpcUa
 
-An [OPC UA](https://opcfoundation.org/) server for the **Arduino Mega 2560**
-(W5100/W5500 Ethernet shields), written to fit comfortably in the ATmega2560's
-8 KB SRAM: **~35 KB Flash + ~2.7 KB SRAM** for the basic sketch, no dynamic
-allocation, no message buffering — every request is parsed byte-by-byte by a
-Flash-resident (PROGMEM) step program.
+A zero-heap, streaming [OPC UA](https://opcfoundation.org/) server for
+microcontrollers with **4+ KB SRAM** — Arduino Mega 2560, Arduino UNO R4,
+Controllino, ESP32, RP2040 and STM32 targets. On the reference ATmega2560
+build it fits comfortably in 8 KB SRAM: **~35 KB Flash + ~2.7 KB SRAM** for
+the basic sketch, no dynamic allocation, no message buffering — every request
+is parsed byte-by-byte by a Flash-resident (PROGMEM) step program.
 
 ```
 Flash:  34,924 B (13% of 256 KB)     SRAM: 2,736 B (33% of 8 KB)
-        (EthernetBasic example sketch)
+        (EthernetBasic example sketch, Arduino Mega 2560)
 ```
 
 Protocol coverage (OPC UA Binary, SecurityPolicy#None):
@@ -63,12 +64,20 @@ notification payloads — plus UaExpert hardware validation on a Mega 2560
 
 ## Requirements
 
-- Arduino Mega 2560 (ATmega2560) with an Ethernet shield
-  - W5100: stock `Ethernet` library (auto-installed)
-  - W5500: [EthernetLarge](https://github.com/openthings/ArduinoCore-EthernetLarge)
-    (swap the `#include <Ethernet.h>`)
-- Other AVR boards will likely not fit in SRAM; the portable core compiles
-  for any target (`opcua_platform.h` abstracts PROGMEM access).
+- Any microcontroller with 4+ KB SRAM. The portable core (`opcua_platform.h`)
+  abstracts PROGMEM access, so the same source builds for AVR boards (Arduino
+  Mega, Controllino) and non-AVR targets (UNO R4, ESP32, RP2040, STM32),
+  where `UA_PROGMEM` resolves to plain Flash/ROM.
+- Ethernet: W5100/W5500 shields with the stock `Ethernet` library, or any
+  TCP stream via a custom `OpcUaTransport` (see the CustomTransport example).
+  Wi-Fi and other Arduino `Client` streams work out of the box through
+  `OpcUaClientTransport` / `poll(Client &)` — no subclassing required.
+  - W5500 on Arduino Mega: [EthernetLarge](https://github.com/openthings/ArduinoCore-EthernetLarge)
+    (swap the `#include <Ethernet.h>`).
+- On an **Arduino UNO R4 Minima** with a shield on pin 10, drive pin 4 high
+  before `Ethernet.begin(...)`:
+  `pinMode(4, OUTPUT); digitalWrite(4, HIGH); delay(500); Ethernet.init(10);`
+  (the generic examples already include these lines).
 
 ## Installation
 
@@ -84,7 +93,7 @@ notification payloads — plus UaExpert hardware validation on a Mega 2560
 ```cpp
 #include <SPI.h>
 #include <Ethernet.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 IPAddress ip(192, 168, 0, 177);
@@ -94,7 +103,7 @@ static uint32_t varValues[8];
 static uint8_t  varQuality[8];
 
 EthernetServer tcpServer(4840);
-OpcUaServer opcua;              // ~2 KB state: declare globally!
+OpcUaServer opcua;              // ~2.45 KB state: declare globally!
 
 void setup() {
     Ethernet.begin(mac, ip);
@@ -128,7 +137,7 @@ Eleven ready-to-compile examples under `examples/`:
 | **ControllinoStateMachine** | Start/Stop commands drive a stepper state machine over all 34 MAXI I/O points: outputs on one per second (R0→R9, D0→D11), off in reverse at 500 ms each |
 
 Connect with UaExpert (or any OPC UA client) to `opc.tcp://<board-ip>:4840`
-and browse `Root → Objects → ArduinoMega`.
+and browse `Root → Objects → Device`.
 
 ## API
 
@@ -141,7 +150,7 @@ and browse `Root → Objects → ArduinoMega`.
 | `void setVariableStorage(values, quality)` | Attach the live-variable arrays (auto-sized via the template overload); zero-initializes and seeds defaults |
 | `void setAddressSpace(const ua_node_t *nodes, uint8_t count)` | Replace the address space with a custom PROGMEM table (names are inline in each node) |
 | `void poll(EthernetServer &server)` | Full single-client lifecycle: polls the active client, resets state on disconnect, accepts the next one |
-| `void poll(EthernetClient &client)` | One poll cycle (framing, services, TX flush) |
+| `void poll(Client &client)` | One poll cycle (framing, services, TX flush); works with `EthernetClient`, `WiFiClient`, or any Arduino `Client` via `OpcUaClientTransport` |
 | `void poll(OpcUaTransport &transport)` | Poll against a custom transport |
 
 ### `OpcUaServerSized<NVars, NMon = NVars>`
@@ -188,7 +197,9 @@ power-cycle (SRAM).
 
 Implement the six virtuals of `OpcUaTransport` (available/read/write/
 connected/close/millisNow) and pass the object to `poll()` — e.g. for
-EthernetLarge, W5500, or any other TCP stack.
+EthernetLarge, W5500, or any other TCP stack. For Wi-Fi and other Arduino
+`Client` streams, `OpcUaClientTransport` / `poll(Client &)` works out of
+the box without subclassing `OpcUaTransport`.
 
 ### Compile-time configuration
 
@@ -198,14 +209,18 @@ Buffer sizes can be overridden with build flags:
 -DUA_RX_SCRATCH_SIZE=512 -DUA_TX_BUFFER_SIZE=2048
 ```
 
-Each `ua_server_t` adds ~1.9 KB of SRAM per instance; the shipped sizing
+Other `#ifndef`-overridable sizing flags: `UA_BROWSE_MAX_TARGETS`,
+`UA_READ_MAX_TARGETS`, `UA_MAX_SUBSCRIPTIONS`, `UA_MAX_MON_ITEMS`,
+`UA_PUB_QUEUE_SIZE`, `UA_NODE_NAME_MAX`.
+
+Each `ua_server_t` adds ~2.45 KB of SRAM per instance; the shipped sizing
 matches the W5100's 2 KB socket buffers.
 
 ## Address space
 
 ```
 Root (ns=0;i=84) ─Organizes→ Objects (ns=0;i=85)
-                             └─Organizes→ ArduinoMega (ns=1;i=1000)
+                             └─Organizes→ Device (ns=1;i=1000)
                                            ├─ BoolValue   (ns=1;i=1001)
                                            ├─ Int16Value  (ns=1;i=1002)
                                            ├─ Int32Value  (ns=1;i=1003)
@@ -249,7 +264,7 @@ parented with `UA_OBJECTS` will not attach to it — mix only one style.
 The core never buffers a full request or response message:
 
 - **Requests** are consumed byte-by-byte by a PROGMEM *step program*
-  (`ua_parser_t`): each step validates/captures one field; ~200 B of
+  (`ua_parser_t`): each step validates/captures one field; ~600 B of
   parser state total, shared in a union across service types.
 - **Responses** are assembled into a 1 KB TX buffer and flushed
   incrementally; the message size field is back-patched after assembly.

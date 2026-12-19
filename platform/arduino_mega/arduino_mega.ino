@@ -4,11 +4,11 @@
  * space (BoolValue, Int16Value, Int32Value, UInt32Value, FloatValue).
  *
  * Connect with UaExpert to opc.tcp://<ip>:4840 and browse
- * Root -> Objects -> ArduinoMega.
+ * Root -> Objects -> Device.
  */
 #include <SPI.h>
 #include <Ethernet.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 static byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 static IPAddress ip(192, 168, 1, 177);

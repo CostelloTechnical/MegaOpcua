@@ -1,6 +1,7 @@
-MegaOpcua	KEYWORD1
+MicroOpcUa	KEYWORD1
 OpcUaServer	KEYWORD1
 OpcUaTransport	KEYWORD1
+OpcUaClientTransport	KEYWORD1
 OpcUaEthernetTransport	KEYWORD1
 begin	KEYWORD2
 poll	KEYWORD2

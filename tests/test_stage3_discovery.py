@@ -54,7 +54,7 @@ def test_asyncua_get_endpoints(host_server):
     assert ep.SecurityMode == ua.MessageSecurityMode.None_
     assert ep.SecurityPolicyUri == "http://opcfoundation.org/UA/SecurityPolicy#None"
     assert ep.TransportProfileUri == TRANSPORT_PROFILE.decode()
-    assert ep.Server.ApplicationUri == "urn:arduino:mega2560:opcua"
+    assert ep.Server.ApplicationUri == "urn:microopcua:server"
     assert ep.Server.ApplicationType == ua.ApplicationType.Server
     assert ep.Server.DiscoveryUrls[0] == "opc.tcp://127.0.0.1:4840"
     assert len(ep.UserIdentityTokens) == 1
@@ -74,7 +74,7 @@ def test_asyncua_find_servers(host_server):
             c.disconnect_socket()
     servers = asyncio.run(run())
     assert len(servers) == 1
-    assert servers[0].ApplicationUri == "urn:arduino:mega2560:opcua"
+    assert servers[0].ApplicationUri == "urn:microopcua:server"
     assert servers[0].ApplicationType == ua.ApplicationType.Server
     assert servers[0].DiscoveryUrls[0] == "opc.tcp://127.0.0.1:4840"
 
@@ -101,8 +101,8 @@ def test_raw_get_endpoints_response(host_server):
         assert ep.SecurityMode == ua.MessageSecurityMode.None_
         assert ep.SecurityPolicyUri == POLICY_NONE.decode()
         assert ep.TransportProfileUri == TRANSPORT_PROFILE.decode()
-        assert ep.Server.ApplicationUri == "urn:arduino:mega2560:opcua"
-        assert ep.Server.ApplicationName.Text == "ArduinoMega2560"
+        assert ep.Server.ApplicationUri == "urn:microopcua:server"
+        assert ep.Server.ApplicationName.Text == "MicroOpcUa"
         assert ep.Server.DiscoveryUrls[0] == "opc.tcp://127.0.0.1:4840"
         assert ep.ServerCertificate is None
         assert len(ep.UserIdentityTokens) == 1
@@ -125,8 +125,8 @@ def test_raw_find_servers_response(host_server):
         assert resp.ResponseHeader.ServiceResult.value == 0
         assert len(resp.Servers) == 1
         srv = resp.Servers[0]
-        assert srv.ApplicationUri == "urn:arduino:mega2560:opcua"
-        assert srv.ProductUri == "urn:arduino:megaopcua"
+        assert srv.ApplicationUri == "urn:microopcua:server"
+        assert srv.ProductUri == "urn:microopcua"
         assert srv.ApplicationType == ua.ApplicationType.Server
         assert srv.DiscoveryUrls[0] == "opc.tcp://127.0.0.1:4840"
 

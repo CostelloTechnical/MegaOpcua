@@ -13,7 +13,9 @@ extern "C" {
 /* Maximum nodes captured per Browse/Read/Write request (results capped,
  * no ContinuationPoints — feasibility study §6.7). 8 covers UaExpert and
  * asyncua read_data_value() (5 attributes per node) with headroom. */
+#ifndef UA_BROWSE_MAX_TARGETS
 #define UA_BROWSE_MAX_TARGETS 8u
+#endif
 
 /* Max inline node name length (incl. NUL). Configurable so custom
  * address spaces can carry longer names; a longer literal fails
@@ -83,6 +85,11 @@ typedef struct __attribute__((packed)) {
 #define UA_ROOT     0xFDu
 #define UA_OBJECTS  0xFEu
 
+/* Hard cap on address-space size: ua_server_set_address_space() clamps
+ * larger tables down to this value (protects the uint8_t node_count
+ * field and bounds the internal NS0 metadata append). */
+#define UA_MAX_NODES 240u
+
 /* Namespace-1 shorthand macros for custom PROGMEM address spaces */
 #define UA_FOLDER(id, name, parent)      UA_NODE_OBJECT(1u, (id), (name), (parent))
 #define UA_BOOL_RO(id, name, p, vidx)    UA_NODE_VAR_RO(1u, (id), (name), (p), UA_VT_BOOL,   (vidx))
@@ -102,14 +109,18 @@ typedef struct __attribute__((packed)) {
 
 /* Subscription limits (Stage 8). 2 subscriptions: UaExpert opens one for
  * AddressSpaceModel (ModelChangeEvents) plus one for the DA view. */
+#ifndef UA_MAX_SUBSCRIPTIONS
 #define UA_MAX_SUBSCRIPTIONS 2u
+#endif
 #ifndef UA_MAX_MON_ITEMS
 #define UA_MAX_MON_ITEMS     34u   /* e.g. all Controllino MAXI I/O points */
 #endif
 /* Monitored-item slots built into ua_server_t (the sketch can override
  * with a larger array via ua_server_set_monitored_item_storage()). */
 #define UA_DEFAULT_MON_ITEMS 8u
+#ifndef UA_PUB_QUEUE_SIZE
 #define UA_PUB_QUEUE_SIZE    4u
+#endif
 #define UA_SUB_PUB_INTERVAL_MS  500u   /* revised publishing interval   */
 #define UA_SUB_KEEPALIVE_COUNT  10u    /* revised max keep-alive count  */
 #define UA_SUB_LIFETIME_COUNT   240u   /* revised lifetime count        */
@@ -119,7 +130,9 @@ typedef struct __attribute__((packed)) {
  * ~9-10 attributes per variable, so 128 covers a 12-variable folder
  * (~120 ReadValueIds) in one ReadRequest. The rd view (515 B) stays
  * the largest union member; +240 B of SRAM vs the 68-entry cap. */
+#ifndef UA_READ_MAX_TARGETS
 #define UA_READ_MAX_TARGETS  128u
+#endif
 
 typedef enum {
    UA_CONN_IDLE = 0,

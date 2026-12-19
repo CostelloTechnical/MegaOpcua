@@ -1,13 +1,13 @@
 {
-    "name": "MegaOpcua",
-    "version": "1.4.0",
-    "description": "A single-client OPC UA binary server library (SecurityPolicy#None, anonymous or username/password) supporting Browse, Read, Write, and Subscriptions, optimized for the Arduino Mega 2560 over Ethernet.",
-    "keywords": "opcua, opc-ua, scada, industrial, ethernet, tcp, server, w5100, w5500, atmega2560",
+    "name": "MicroOpcUa",
+    "version": "2.0.0",
+    "description": "Zero-heap streaming OPC UA binary server for microcontrollers with 4+ KB SRAM (Arduino Mega, UNO R4, Controllino, ESP32, RP2040, STM32).",
+    "keywords": "opcua, opc-ua, scada, industrial, ethernet, tcp, server, w5100, w5500, atmega2560, uno-r4, esp32, rp2040, stm32",
     "license": "MIT",
-    "homepage": "https://github.com/CostelloTechnical/MegaOpcua",
+    "homepage": "https://github.com/CostelloTechnical/MicroOpcUa",
     "repository": {
         "type": "git",
-        "url": "https://github.com/CostelloTechnical/MegaOpcua.git"
+        "url": "https://github.com/CostelloTechnical/MicroOpcUa.git"
     },
     "authors": [
         {
@@ -15,6 +15,5 @@
             "maintainer": true
         }
     ],
-    "frameworks": "arduino",
-    "platforms": "atmelavr"
+    "frameworks": "arduino"
 }

@@ -6,7 +6,7 @@
  */
 #include <SPI.h>
 #include <Ethernet.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 // Generic adapter for any Arduino Client (WiFiClient, UIPClient, etc.)
 class GenericClientTransport : public OpcUaTransport {
@@ -37,6 +37,10 @@ static uint8_t  varQuality[8];
 OpcUaServer opcua;
 
 void setup() {
+    pinMode(4, OUTPUT);
+    digitalWrite(4, HIGH);   // deselect SD card on Ethernet shield
+    delay(500);              // allow W5100/W5500 power-on reset (UNO R4)
+    Ethernet.init(10);       // explicit CS pin for UNO R4 Minima
     Ethernet.begin(mac, ip);
     tcpServer.begin();
 

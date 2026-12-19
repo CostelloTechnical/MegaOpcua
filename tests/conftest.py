@@ -1,4 +1,4 @@
-"""Shared fixtures and wire helpers for the MegaOpcua host test suite.
+"""Shared fixtures and wire helpers for the MicroOpcUa host test suite.
 
 All raw-socket framing helpers live here so each Stage test module stays
 focused on its own assertions. Test modules import them with

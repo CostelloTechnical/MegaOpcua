@@ -4,10 +4,12 @@
  * lastError() logging, and dropping the active client on a local
  * E-stop input.
  */
+#ifdef __AVR__
 #include <avr/wdt.h>
+#endif
 #include <SPI.h>
 #include <Ethernet.h>
-#include <MegaOpcua.h>
+#include <MicroOpcUa.h>
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x05 };
 IPAddress ip(192, 168, 0, 177);
@@ -24,13 +26,19 @@ static uint8_t  varQuality[8];
 OpcUaServer opcua;
 
 void setup() {
+#ifdef __AVR__
     wdt_disable();
+#endif
 
     pinMode(LED_CONN_PIN, OUTPUT);
     pinMode(LED_SESS_PIN, OUTPUT);
     pinMode(ESTOP_BTN_PIN, INPUT_PULLUP);
 
     Serial.begin(115200);
+    pinMode(4, OUTPUT);
+    digitalWrite(4, HIGH);   // deselect SD card on Ethernet shield
+    delay(500);              // allow W5100/W5500 power-on reset (UNO R4)
+    Ethernet.init(10);       // explicit CS pin for UNO R4 Minima
     Ethernet.begin(mac, ip);
     tcpServer.begin();
 
@@ -48,11 +56,15 @@ void setup() {
     Serial.print(F("OPC UA server ready on "));
     Serial.println(Ethernet.localIP());
 
+#ifdef __AVR__
     wdt_enable(WDTO_4S);
+#endif
 }
 
 void loop() {
+#ifdef __AVR__
     wdt_reset();
+#endif
     opcua.poll(tcpServer);
 
     // Status LEDs for TCP connection and active OPC UA session

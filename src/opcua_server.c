@@ -2,7 +2,7 @@
 #include <string.h>
 
 /* =======================================================================
- * MegaOpcua server core — Stages 1-9.4 (SecurityPolicy#None)
+ * MicroOpcUa server core — Stages 1-9.4 (SecurityPolicy#None)
  *
  * - HEL/ACK, ERR, CLO messages with single-chunk framing (Stage 1)
  * - OpenSecureChannel (Issue + Renew) with asymmetric security header;
@@ -153,11 +153,11 @@ static const char UA_POLICY_NONE[] UA_PROGMEM =
 #define UA_POLICY_NONE_LEN 47u
 
 /* Discovery metadata (PROGMEM: Flash-resident, Stage 3). */
-static const char UA_APP_URI[] UA_PROGMEM = "urn:arduino:mega2560:opcua";
+static const char UA_APP_URI[] UA_PROGMEM = "urn:microopcua:server";
 #define UA_APP_URI_LEN (sizeof(UA_APP_URI) - 1u)
-static const char UA_PRODUCT_URI[] UA_PROGMEM = "urn:arduino:megaopcua";
+static const char UA_PRODUCT_URI[] UA_PROGMEM = "urn:microopcua";
 #define UA_PRODUCT_URI_LEN (sizeof(UA_PRODUCT_URI) - 1u)
-static const char UA_APP_NAME[] UA_PROGMEM = "ArduinoMega2560";
+static const char UA_APP_NAME[] UA_PROGMEM = "MicroOpcUa";
 #define UA_APP_NAME_LEN (sizeof(UA_APP_NAME) - 1u)
 static const char UA_ANON_POLICY[] UA_PROGMEM = "anonymous";
 #define UA_ANON_POLICY_LEN (sizeof(UA_ANON_POLICY) - 1u)
@@ -184,7 +184,7 @@ static const char UA_TRANSPORT_PROFILE[] UA_PROGMEM =
 static const ua_node_t UA_PROGMEM ua_default_nodes[] = {
     UA_NODE_OBJECT(0, 84,   "Root",        0xFF),
     UA_NODE_OBJECT(0, 85,   "Objects",     0),
-    UA_NODE_OBJECT(1, 1000, "ArduinoMega", 1),
+    UA_NODE_OBJECT(1, 1000, "Device",      1),
     UA_NODE_VAR_RW(1, 1001, "BoolValue",   2, UA_VT_BOOL,   0),
     UA_NODE_VAR_RW(1, 1002, "Int16Value",  2, UA_VT_INT16,  1),
     UA_NODE_VAR_RW(1, 1003, "Int32Value",  2, UA_VT_INT32,  2),
@@ -1772,8 +1772,10 @@ static void ua_parse_byte(ua_server_t *srv, uint8_t b) {
                      * credentials: never let an empty token pass. */
                     p->tgt.auth.auth_fail = 1u;
                     ua_auth_finish(srv, p);
-                } else if (p->tgt.auth.tok_id !=
-                           UA_NID_USER_NAME_IDENTITY_TOKEN) {
+                } else if (p->tgt.auth.auth_fail != 0u) {
+                    /* Case 0 already flagged a foreign-namespace or
+                     * wrong-id token (incl. spoofed ns!=0 i=324): drain
+                     * the body instead of parsing it as credentials. */
                     p->phase = 11u;              /* drain foreign token */
                 } else {
                     p->phase = 3u;               /* PolicyId length */
@@ -2228,6 +2230,13 @@ static bool ua_tx_put_dv_error(ua_server_t *srv, uint32_t status) {
     return ua_tx_put(srv, 0x02u) && ua_tx_put_le32(srv, status);
 }
 
+/* NULL-safe per-variable quality read: returns UA_QUAL_GOOD when the
+ * quality table is unconfigured or vidx is out of range. */
+static uint8_t ua_var_qual(const ua_server_t *srv, uint8_t vidx) {
+    return (srv->var_quality != 0 && vidx < srv->var_count)
+        ? srv->var_quality[vidx] : (uint8_t)UA_QUAL_GOOD;
+}
+
 static bool ua_tx_put_read_attr(ua_server_t *srv, const ua_node_t *n,
                                 uint32_t attr) {
     const uint32_t name_len = (uint32_t)strlen(n->name);
@@ -2277,7 +2286,7 @@ static bool ua_tx_put_read_attr(ua_server_t *srv, const ua_node_t *n,
         uint8_t dv_mask = 0x01u;
         if (attr == UA_ATTR_VALUE && !is_nsarray &&
             !(n->ns == 0u && n->id == UA_NID_SERVER_STATUS_STATE) &&
-            srv->var_quality[n->vidx] != UA_QUAL_GOOD) {
+            ua_var_qual(srv, n->vidx) != UA_QUAL_GOOD) {
             dv_mask = 0x03u;
         }
         if (!ua_tx_put(srv, dv_mask)) {
@@ -2316,13 +2325,13 @@ static bool ua_tx_put_read_attr(ua_server_t *srv, const ua_node_t *n,
              * corrupt it. */
             return ua_tx_put_variant_raw(srv, UA_VT_INT32, 0u);
         }
-        if (srv->var_quality[n->vidx] != UA_QUAL_GOOD) {
+        if (ua_var_qual(srv, n->vidx) != UA_QUAL_GOOD) {
             /* Non-Good quality: the 0x03 mask is already emitted —
              * append the Variant and the StatusCode. */
             return ua_tx_put_variant_raw(srv, n->vtype,
                                          srv->var_values[n->vidx]) &&
                    ua_tx_put_le32(srv,
-                                  ua_qual_status(srv->var_quality[n->vidx]));
+                                  ua_qual_status(ua_var_qual(srv, n->vidx)));
         }
         return ua_tx_put_variant_raw(srv, n->vtype,
                                      srv->var_values[n->vidx]);
@@ -2414,7 +2423,7 @@ static bool ua_put_write_body(ua_server_t *srv) {
                     /* Stage 9: read-only flag replaces the hardcoded
                      * ServerStatus.State check. */
                     status = UA_SC_BAD_NOT_WRITABLE;
-                } else if (n.vidx >= srv->var_count) {
+                } else if (srv->var_values == 0 || n.vidx >= srv->var_count) {
                     /* misconfigured table or unconfigured storage */
                     status = UA_SC_BAD_ATTRIBUTE_ID_INVALID;
                 } else if (vt != n.vtype) {
@@ -2844,7 +2853,7 @@ static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
             const ua_node_t n = ua_node_read(srv, mi->node_idx);
             if (mi->initial_sent == 0u ||
                 srv->var_values[n.vidx] != mi->last_raw ||
-                srv->var_quality[n.vidx] != mi->last_qual) {
+                ua_var_qual(srv, n.vidx) != mi->last_qual) {
                 if (changed >= item_budget) {
                     more = 1u;
                     break;
@@ -2876,7 +2885,7 @@ static bool ua_put_publish_response(ua_server_t *srv, uint8_t sub_idx,
             }
             const ua_node_t n = ua_node_read(srv, mi->node_idx);
             const uint32_t cur = srv->var_values[n.vidx];
-            const uint8_t cur_q = srv->var_quality[n.vidx];
+            const uint8_t cur_q = ua_var_qual(srv, n.vidx);
             if (mi->initial_sent != 0u && cur == mi->last_raw &&
                 cur_q == mi->last_qual) {
                 continue;
@@ -2949,7 +2958,7 @@ static void ua_sub_tick(ua_server_t *srv, uint32_t now) {
             const ua_node_t n = ua_node_read(srv, mi->node_idx);
             if (mi->initial_sent == 0u ||
                 srv->var_values[n.vidx] != mi->last_raw ||
-                srv->var_quality[n.vidx] != mi->last_qual) {
+                ua_var_qual(srv, n.vidx) != mi->last_qual) {
                 changed = 1u;
                 break;
             }
@@ -3230,6 +3239,12 @@ static void ua_rx_input(ua_server_t *srv, const uint8_t *data, size_t len,
                     ua_send_err(srv, UA_SC_BAD_TCP_SECURE_CHANNEL_UNKNOWN);
                     return;
                 }
+                if (srv->body_len == 0u) {
+                    /* Zero-body CLO: nothing to drain — close at once. */
+                    io->close(io->ctx);
+                    ua_reset_conn(srv);
+                    return;
+                }
                 srv->pending_close = 1u;
                 srv->rx_state = (uint8_t)UA_RX_SKIP;
                 break;
@@ -3477,6 +3492,9 @@ void ua_server_set_identity(ua_server_t *srv, const char *app_uri,
 
 void ua_server_set_address_space(ua_server_t *srv, const ua_node_t *nodes,
                                  uint8_t node_count) {
+    if (node_count > UA_MAX_NODES) {
+        node_count = UA_MAX_NODES;
+    }
     srv->nodes = nodes;
     srv->node_count = node_count;
     /* Re-seed the live value table for the new address space and clear
